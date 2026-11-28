@@ -29,6 +29,18 @@ Next move: Ask the investigating officer for the case diary.
 
 Do not use this format for a greeting, thanks, or a question you are asking the user.`;
 
+/** Added to an answer by the app, not the model, when a legal question found nothing in the library or in the user's documents. */
+export const NOTHING_MATCHED_GAP = "Nothing in the statute library or your documents matched this question, so this answer comes from general knowledge and is not tied to a source.";
+
+/**
+ * Appends that fact to an answer that is written in the format (one that starts with "Bottom line:"). The model is already told that no
+ * sources were found, but it cannot be relied on to say so in the answer, so the app says it. Any other answer is returned as it is.
+ */
+export function withNothingMatchedGap(text: string): string {
+  if (!/^\s*Bottom line\s*:/i.test(text) || text.includes(NOTHING_MATCHED_GAP)) return text;
+  return `${text.trimEnd()}\n\nGaps: ${NOTHING_MATCHED_GAP}`;
+}
+
 /** The instruction to add to the prompt, or null when the answer is a document or plan (those are saved as work, not read as an answer). */
 export function answerFormatSection(outputMode: OutputMode | null): string | null {
   return outputMode ? null : ANSWER_FORMAT;

@@ -30,7 +30,7 @@ import {
 } from "./context-budget.js";
 import { maybeSummarizeChat, toTurn } from "./summary.js";
 import { classifySmallTalk, smallTalkReply } from "./smalltalk.js";
-import { answerFormatSection } from "./answer-format.js";
+import { answerFormatSection, withNothingMatchedGap } from "./answer-format.js";
 import { decideRetrieval, hasLegalSignal } from "./retrieval-gate.js";
 import { config } from "../../config.js";
 import { MODEL_UNAVAILABLE_MESSAGE } from "../legal/notice.js";
@@ -439,6 +439,8 @@ export async function sendMessage(
           )
         : Promise.resolve([] as DocumentHit[]),
     ]);
+    // A legal question for which neither the statute library nor the user's documents had anything relevant: the answer will say so (see withNothingMatchedGap).
+    const nothingMatched = gate.statutes && !ragResult && documentHits.length === 0;
     if (ragResult) {
       console.log(
         `\x1b[32m[AgentRuntime]\x1b[0m 📚 Legal Vector RAG retrieved context (${ragResult.sources.length} sources, ${ragResult.contextText.length} chars)`
@@ -849,6 +851,10 @@ export async function sendMessage(
     asstMsg.text = assistantText;
     // When the model could not answer, the message says so and that is all: no retry, no citation check, no document, no matter note.
     const modelUnavailable = assistantText === MODEL_UNAVAILABLE_MESSAGE;
+    if (nothingMatched && !modelUnavailable && !outputMode) {
+      assistantText = withNothingMatchedGap(assistantText);
+      asstMsg.text = assistantText;
+    }
 
     // The model refused a request for a document or plan ("please share the section first"): try once more with
     // a short prompt that orders it to write the work with placeholders. The final message below replaces the text.

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { config } from "../src/config.js";
 import { startMockLlm, type MockLlm } from "./mock-llm.js";
 import { createTestUser, type TestUser } from "./helpers.js";
-import { ANSWER_FORMAT, answerFormatSection } from "../src/services/agent/answer-format.js";
+import { ANSWER_FORMAT, NOTHING_MATCHED_GAP, answerFormatSection, withNothingMatchedGap } from "../src/services/agent/answer-format.js";
 
 let mock: MockLlm;
 before(async () => {
@@ -37,6 +37,16 @@ describe("the answer format", () => {
     assert.equal(answerFormatSection(null), ANSWER_FORMAT);
     assert.equal(answerFormatSection("document"), null);
     assert.equal(answerFormatSection("plan"), null);
+  });
+
+  it("adds the nothing-matched gap to an answer in the format, once, and leaves any other answer alone", () => {
+    const answer = "Bottom line: Three years.\n\nThe period is three years.";
+    const withGap = withNothingMatchedGap(answer);
+    assert.equal(withGap, `${answer}\n\nGaps: ${NOTHING_MATCHED_GAP}`);
+    assert.equal(withNothingMatchedGap(withGap), withGap, "not added twice");
+    assert.equal(withNothingMatchedGap("Bottom line: Yes.\nGaps: No order is on file.").endsWith(NOTHING_MATCHED_GAP), true, "kept after the model's own gaps");
+    assert.equal(withNothingMatchedGap("Hello. How can I help?"), "Hello. How can I help?", "a reply that is not in the format is not changed");
+    assert.equal(withNothingMatchedGap(""), "");
   });
 
   it("names the three labels the web app reads, with an example", () => {

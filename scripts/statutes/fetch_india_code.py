@@ -41,6 +41,7 @@ ACTS = {
     "ICA": ("The Indian Contract Act, 1872", 1872, 238, "in_force"),
     "POCSO": ("The Protection of Children from Sexual Offences Act, 2012", 2012, 46, "in_force"),
     "PCA": ("The Prevention of Corruption Act, 1988", 1988, 31, "in_force"),
+    "LIMIT": ("The Limitation Act, 1963", 1963, 32, "in_force"),
     # Repealed on 1 July 2024 but still governing earlier offences. They may not have survived India Code's migration.
     "IPC": ("The Indian Penal Code, 1860", 1860, 511, "repealed"),
     "IEA": ("The Indian Evidence Act, 1872", 1872, 167, "repealed"),

@@ -37,6 +37,7 @@ const ACTS: Array<{ code: string; pattern: string }> = [
   { code: "POCSO", pattern: "POCSO(?:\\s+Act)?|Protection\\s+of\\s+Children\\s+from\\s+Sexual\\s+Offences\\s+Act(?:,?\\s*2012)?" },
   { code: "PCA", pattern: "Prevention\\s+of\\s+Corruption\\s+Act(?:,?\\s*1988)?|P\\.?\\s?C\\.?\\s+Act" },
   { code: "ITA", pattern: "Information\\s+Technology\\s+Act(?:,?\\s*2000)?|I\\.?\\s?T\\.?\\s+Act" },
+  { code: "LIMIT", pattern: "Limitation\\s+Act(?:,?\\s*1963)?" },
   { code: "SCST", pattern: "SC\\s?/\\s?ST(?:\\s+\\(?(?:PoA|Prevention\\s+of\\s+Atrocities)\\)?)?\\s+Act|(?:PoA|Atrocities)\\s+Act|Scheduled\\s+Castes\\s+and\\s+(?:the\\s+)?Scheduled\\s+Tribes\\s+\\(Prevention\\s+of\\s+Atrocities\\)\\s+Act(?:,?\\s*1989)?" },
 ];
 const ACT_GROUP = ACTS.map((a) => `(?:${a.pattern})`).join("|");
@@ -141,6 +142,18 @@ export function extractCitations(input: string): ParsedCite[] {
         // Each section in a list shares the span of the whole phrase; overlap rules would drop all but the first, so push directly.
         out.push({ kind: "statute", act_code: code, section: normSection(s), raw: m[0], span: [m.index, m.index + m[0].length] });
       }
+    }
+  }
+  // An Article of the Schedule to the Limitation Act (the table of periods): "Article 19 of the Schedule to the Limitation Act, 1963",
+  // "Art. 54 of the Limitation Act". It is kept under its own code (LIMITART) so it can never be read as Section 19 of the Act, or as
+  // an Article of the Constitution. The Constitution rule below skips these.
+  {
+    const ARTICLE = "\\d{1,3}[A-Z]{0,2}";
+    const list = `${ARTICLE}(?:\\s*(?:,|and|&|/)\\s*${ARTICLE})*`;
+    const re = new RegExp(`(?<![\\w'’])(?:articles?|arts?)\\b\\.?\\s*(${list})\\s*,?\\s*(?:of|in|under)\\s+(?:the\\s+)?(?:(?:First\\s+)?Schedule\\s+(?:to|of|annexed\\s+to)\\s+(?:the\\s+)?)?(?:Limitation\\s+Act(?:,?\\s*1963)?)(?![A-Za-z])`, "gi");
+    while ((m = re.exec(text))) {
+      const span: [number, number] = [m.index, m.index + m[0].length];
+      for (const a of m[1].split(/\s*(?:,|and|&|\/)\s*/i).filter(Boolean)) out.push({ kind: "statute", act_code: "LIMITART", section: normSection(a), raw: m[0], span });
     }
   }
   // Articles of the Constitution: "Article 21", "Articles 14 and 21 of the Constitution", "Art. 226(1) of the Constitution of India".

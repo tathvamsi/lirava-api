@@ -474,9 +474,18 @@ describe("Constitution articles, the SC/ST Act, sub-clauses and CPC orders", () 
 
   it("does not take another document's article for the Constitution", () => {
     assert.deepEqual(keysOf("Article 3 of the agreement requires notice."), []);
-    assert.deepEqual(keysOf("Article 54 of the Schedule to the Limitation Act"), []);
     assert.deepEqual(keysOf("Article 5 of the Companies Rules"), []);
     assert.deepEqual(keysOf("the articles of association were amended"), []);
+  });
+
+  it("reads the Limitation Act's sections and the Articles of its Schedule apart, and never as the Constitution", () => {
+    assert.deepEqual(keysOf("Section 19 of the Limitation Act"), ["LIMIT:19"]);
+    assert.deepEqual(keysOf("Section 5 of the Limitation Act, 1963"), ["LIMIT:5"]);
+    assert.deepEqual(keysOf("Article 19 of the Schedule to the Limitation Act, 1963"), ["LIMITART:19"], "Article 19 is the money-lent row, not Section 19");
+    assert.deepEqual(keysOf("Article 54 of the Schedule to the Limitation Act"), ["LIMITART:54"]);
+    assert.deepEqual(keysOf("Art. 113 of the Limitation Act"), ["LIMITART:113"]);
+    assert.deepEqual(keysOf("Articles 54 and 55 of the Schedule to the Limitation Act"), ["LIMITART:54", "LIMITART:55"]);
+    assert.deepEqual(keysOf("Article 21 of the Constitution and Article 19 of the Schedule to the Limitation Act").sort(), ["COI:21", "LIMITART:19"]);
   });
 
   it("verifies a real article and a sub-clause of it, and rejects an article that does not exist", async () => {

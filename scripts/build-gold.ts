@@ -72,7 +72,7 @@ for (const act of Object.keys(ACT_WORDING)) {
   }
 }
 // Sections the native-script cases refer to must exist in the fixture library.
-const need = [["IPC", "302"], ["IPC", "420"], ["BNS", "103"], ["BNS", "309"], ["BNSS", "482"], ["NIA", "138"], ["IEA", "65B"], ["BSA", "63"], ["CRPC", "438"], ["CRPC", "437"], ["CRPC", "482"], ["BNSS", "483"], ["IPC", "420"], ["BNS", "318"], ["COI", "14"], ["COI", "21"], ["COI", "226"], ["COI", "32"], ["SCST", "3"]];
+const need = [["IPC", "302"], ["IPC", "420"], ["BNS", "103"], ["BNS", "309"], ["BNSS", "482"], ["NIA", "138"], ["IEA", "65B"], ["BSA", "63"], ["CRPC", "438"], ["CRPC", "437"], ["CRPC", "482"], ["BNSS", "483"], ["IPC", "420"], ["BNS", "318"], ["COI", "14"], ["COI", "21"], ["COI", "226"], ["COI", "32"], ["SCST", "3"], ["LIMIT", "3"], ["LIMIT", "19"], ["LIMITART", "19"], ["LIMITART", "54"], ["LIMITART", "113"]];
 for (const [act, sec] of need) {
   if (provisions.some((p) => p.act_code === act && p.section_num === sec)) continue;
   const row = lines(`${STATUTE_DIR}/${act}.jsonl`).find((r: Provision) => r.section_num === sec);
@@ -157,7 +157,15 @@ add("constitution_article", "Articles 14 and 21 of the Constitution were pleaded
 add("constitution_article", "Article 226(1) of the Constitution gives the High Court this power.", [ok]);
 add("constitution_article_missing", "Article 999 of the Constitution does not exist.", [{ status: "unverified", reason: "not_in_library" }]);
 add("not_a_constitution_article", "Article 3 of the agreement requires thirty days notice.", []);
-add("not_a_constitution_article", "Article 54 of the Schedule to the Limitation Act applies.", []);
+// An Article of the Schedule to the Limitation Act is not a Constitution Article: it is read as the Schedule's own Article (LIMITART) and found there.
+add("limitation_schedule_article", "Article 54 of the Schedule to the Limitation Act applies.", [ok]);
+add("limitation_schedule_article", "Article 19 of the Schedule to the Limitation Act, 1963 gives three years for money lent.", [ok]);
+add("limitation_schedule_article", "Article 113 of the Schedule to the Limitation Act is the residuary article.", [ok]);
+add("limitation_schedule_article_missing", "Article 999 of the Schedule to the Limitation Act does not exist.", [{ status: "unverified", reason: "not_in_library" }]);
+// Section 19 of the Act and Article 19 of the Schedule are different provisions, and each is found under its own number.
+add("limitation_section", "Section 3 of the Limitation Act, 1963 bars a suit filed after the prescribed period.", [ok]);
+add("limitation_section", "Section 19 of the Limitation Act deals with payment on account of a debt.", [ok]);
+add("limitation_section_missing", "Section 999 of the Limitation Act does not exist.", [{ status: "unverified", reason: "not_in_library" }]);
 add("not_a_constitution_article", "The articles of association were amended in 2019.", []);
 add("subclause", "Section 103(1) BNS applies.", [ok]);
 add("subclause", "Section 438(1) CrPC applies.", [ok]);

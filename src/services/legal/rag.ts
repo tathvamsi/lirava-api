@@ -5,6 +5,7 @@ import { withEnglishHints } from "./indic-terms.js";
 import { searchTerms } from "../documents/index.js";
 import { extractCitations } from "../library/cite-parse.js";
 import { PgLibraryStore } from "../library/pg-store.js";
+import { actLabel, provisionLabel, searchLibraryProvisions } from "../library/search.js";
 
 export interface RetrievedLegalContext {
   documentTitle?: string;
@@ -27,8 +28,8 @@ interface Candidate {
   ratio?: string | null;
   source?: string | null;
   score: number;
-  /** Where it came from: read exactly by section number, found by meaning (vector), by words (lexical) or a landmark case. */
-  origin?: "exact" | "vector" | "lexical" | "case";
+  /** Where it came from: read exactly by section number, found by meaning (vector), by words (lexical), by the title in the official library, or a landmark case. */
+  origin?: "exact" | "vector" | "lexical" | "library" | "case";
 }
 
 /** A search match scoring under this is a coincidence of wording, not an answer. Measured: real matches score 0.52 and up, noise 0.43 to 0.50. */
@@ -102,7 +103,7 @@ async function exactProvisions(question: string): Promise<Candidate[]> {
     seen.add(key);
     const p = await store.findProvision(cite.act_code, cite.section.replace(/\(.*$/, "")).catch(() => null);
     if (!p?.text) continue;
-    out.push({ origin: "exact", entityType: "provision", act: p.act_code, section: `Section ${p.section_num}`, title: p.title, text: p.text.slice(0, 1800), source: p.source ?? undefined, score: 1 });
+    out.push({ origin: "exact", entityType: "provision", act: actLabel(p.act_code), section: provisionLabel(p.act_code, p.section_num), title: p.title, text: p.text.slice(0, 1800), source: p.source ?? undefined, score: 1 });
   }
   return out;
 }
@@ -113,15 +114,26 @@ export async function retrieveLegalContext(query: string, maxChars = 1400): Prom
   const trimmed = withEnglishHints(query.trim());
   if (!trimmed) return null;
 
-  const [vectorResult, provisionsResult, casesResult] = await Promise.allSettled([
+  const [vectorResult, provisionsResult, casesResult, libraryResult] = await Promise.allSettled([
     searchStatutes(trimmed, 4),
     searchProvisions(trimmed, MAX_CANDIDATES),
     searchCases(trimmed, 2),
+    searchLibraryProvisions(trimmed, 3),
   ]);
 
   // Sections named in the question, read exactly from the library, come before anything the search finds.
   const exact = await exactProvisions(query).catch(() => [] as Candidate[]);
   const candidates: Candidate[] = [...exact];
+
+  // 0. Provisions of the official library whose title says what the question asks (an Article of the Limitation Act's Schedule, "Punishment
+  // for murder"). They are the official text, so they come before the hand-typed seed rows found by words.
+  if (libraryResult.status === "fulfilled") {
+    for (const h of libraryResult.value) {
+      candidates.push({ origin: "library", entityType: "provision", act: actLabel(h.act_code), section: provisionLabel(h.act_code, h.section_num), title: h.title, text: h.text.slice(0, 1800), source: h.source_url ?? undefined, score: 0.5 });
+    }
+  } else {
+    console.warn("[legal-rag] library search failed:", (libraryResult.reason as Error)?.message);
+  }
 
   // 1. Process dense semantic vector hits from Qdrant
   if (vectorResult.status === "fulfilled") {
