@@ -72,7 +72,7 @@ for (const act of Object.keys(ACT_WORDING)) {
   }
 }
 // Sections the native-script cases refer to must exist in the fixture library.
-const need = [["IPC", "302"], ["IPC", "420"], ["BNS", "103"], ["BNS", "309"], ["BNSS", "482"], ["NIA", "138"], ["IEA", "65B"], ["BSA", "63"], ["CRPC", "438"], ["CRPC", "437"], ["CRPC", "482"], ["BNSS", "483"], ["IPC", "420"], ["BNS", "318"], ["COI", "14"], ["COI", "21"], ["COI", "226"], ["COI", "32"], ["SCST", "3"], ["LIMIT", "3"], ["LIMIT", "19"], ["LIMITART", "19"], ["LIMITART", "54"], ["LIMITART", "113"]];
+const need = [["IPC", "302"], ["IPC", "420"], ["BNS", "103"], ["BNS", "309"], ["BNSS", "482"], ["NIA", "138"], ["IEA", "65B"], ["BSA", "63"], ["CRPC", "438"], ["CRPC", "437"], ["CRPC", "482"], ["BNSS", "483"], ["IPC", "420"], ["BNS", "318"], ["COI", "14"], ["COI", "21"], ["COI", "226"], ["COI", "32"], ["SCST", "3"], ["LIMIT", "3"], ["LIMIT", "19"], ["LIMITART", "19"], ["LIMITART", "54"], ["LIMITART", "113"], ["CRPC", "41A"], ["CRPC", "164A"], ["CRPC", "357A"], ["IEA", "145"], ["IPC", "17"]];
 for (const [act, sec] of need) {
   if (provisions.some((p) => p.act_code === act && p.section_num === sec)) continue;
   const row = lines(`${STATUTE_DIR}/${act}.jsonl`).find((r: Provision) => r.section_num === sec);
@@ -166,6 +166,14 @@ add("limitation_schedule_article_missing", "Article 999 of the Schedule to the L
 add("limitation_section", "Section 3 of the Limitation Act, 1963 bars a suit filed after the prescribed period.", [ok]);
 add("limitation_section", "Section 19 of the Limitation Act deals with payment on account of a debt.", [ok]);
 add("limitation_section_missing", "Section 999 of the Limitation Act does not exist.", [{ status: "unverified", reason: "not_in_library" }]);
+// Sections that were missing until the Code and Acts were re-read from the Act's own table of contents (the CrPC copy used before predated the
+// 2008 and later amendments, and two headings were misread): lettered CrPC sections, Evidence Act 145 and IPC 17.
+add("added_lettered_section", "A notice of appearance is issued under Section 41A CrPC before any arrest.", [ok]);
+add("added_lettered_section", "Section 164A CrPC requires the medical examination of the victim of rape.", [ok]);
+add("added_lettered_section", "The victim compensation scheme is in Section 357A CrPC.", [ok]);
+add("added_misread_heading", "Section 145 of the Indian Evidence Act allows cross-examination on a previous statement in writing.", [ok]);
+add("added_misread_heading", "Section 17 IPC defines the word Government.", [ok]);
+add("added_lettered_section_missing", "Section 41Z CrPC does not exist.", [{ status: "unverified", reason: "not_in_library" }]);
 add("not_a_constitution_article", "The articles of association were amended in 2019.", []);
 add("subclause", "Section 103(1) BNS applies.", [ok]);
 add("subclause", "Section 438(1) CrPC applies.", [ok]);
