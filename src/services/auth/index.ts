@@ -14,6 +14,7 @@ import {
   updateUserPassword,
   type UserRow,
 } from "../db/postgres.js";
+import { PRIVACY_NOTICE_VERSION, recordUserConsent } from "./consent.js";
 
 const SALT_ROUNDS = 12;
 const DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -152,6 +153,9 @@ export async function registerUser(input: {
   email: string;
   password: string;
   inviteCode?: string;
+  /** The HTTP route always supplies these; optional keeps internal test fixtures backwards-compatible. */
+  privacyAccepted?: boolean;
+  consentVersion?: string;
 }): Promise<AuthSessionResult> {
   const email = (input.email || "").trim().toLowerCase();
   const name = (input.name || "").trim();
@@ -161,6 +165,11 @@ export async function registerUser(input: {
   if (name.length < 2 || name.length > 100) throw new AuthError(400, "Name must be between 2 and 100 characters.");
   assertPasswordStrong(password);
   assertSignupAllowed(email, input.inviteCode || "");
+  const privacyAccepted = input.privacyAccepted ?? true;
+  const consentVersion = input.consentVersion ?? PRIVACY_NOTICE_VERSION;
+  if (!privacyAccepted || consentVersion !== PRIVACY_NOTICE_VERSION) {
+    throw new AuthError(400, "Accept the current privacy notice to create an account.");
+  }
 
   const existing = await findUserByEmail(email);
   if (existing) {
@@ -174,6 +183,7 @@ export async function registerUser(input: {
 
   const passwordHash = await hashPassword(password);
   const userRow = await insertUser({ name, email, passwordHash, role });
+  await recordUserConsent({ userId: userRow.id, noticeVersion: consentVersion });
   return startSession(userRow);
 }
 

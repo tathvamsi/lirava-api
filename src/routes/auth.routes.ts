@@ -35,6 +35,8 @@ authRoutes.post("/register", async (c) => {
       email: typeof body.email === "string" ? body.email : "",
       password: typeof body.password === "string" ? body.password : "",
       inviteCode: typeof body.inviteCode === "string" ? body.inviteCode : "",
+      privacyAccepted: body.privacyAccepted === true,
+      consentVersion: typeof body.consentVersion === "string" ? body.consentVersion : "",
     });
     return c.json(result, 201);
   } catch (err) {
