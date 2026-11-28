@@ -1,7 +1,7 @@
 import { searchStatutes } from "./qdrant.js";
 import { searchProvisions } from "./provisions.js";
 import { searchCases } from "./cases.js";
-import { withEnglishHints } from "./indic-terms.js";
+import { englishHints, withEnglishHints } from "./indic-terms.js";
 import { searchTerms } from "../documents/index.js";
 import { extractCitations } from "../library/cite-parse.js";
 import { PgLibraryStore } from "../library/pg-store.js";
@@ -108,10 +108,14 @@ async function exactProvisions(question: string): Promise<Candidate[]> {
   return out;
 }
 
-export async function retrieveLegalContext(query: string, maxChars = 1400): Promise<RetrievedLegalContext | null> {
-  // A question in Kannada, Hindi, Marathi, Tamil or Telugu is searched with the English terms for its legal words added,
-  // because the library and the embeddings are English (see indic-terms.ts). English questions are unchanged.
-  const trimmed = withEnglishHints(query.trim());
+export async function retrieveLegalContext(query: string, maxChars = 1400, opts: { english?: string | null } = {}): Promise<RetrievedLegalContext | null> {
+  // A question in another language is searched in English, because the library and the embeddings are English. When the caller has
+  // translated it (services/legal/translate.ts) the translation is what is searched, with the English terms for its legal words
+  // from indic-terms.ts added after it; without a translation, those terms are added to the question itself. English questions are unchanged.
+  const original = query.trim();
+  const english = opts.english?.trim();
+  const extraHints = english ? englishHints(original).filter((h) => !english.toLowerCase().includes(h.toLowerCase())) : [];
+  const trimmed = english ? (extraHints.length ? `${english} (${extraHints.join(", ")})` : english) : withEnglishHints(original);
   if (!trimmed) return null;
 
   const [vectorResult, provisionsResult, casesResult, libraryResult] = await Promise.allSettled([
@@ -122,7 +126,8 @@ export async function retrieveLegalContext(query: string, maxChars = 1400): Prom
   ]);
 
   // Sections named in the question, read exactly from the library, come before anything the search finds.
-  const exact = await exactProvisions(query).catch(() => [] as Candidate[]);
+  // (Both the original and the translation are read for section numbers: "धारा 482" and "Section 482 BNSS" name the same section.)
+  const exact = await exactProvisions(english ? `${query} ${english}` : query).catch(() => [] as Candidate[]);
   const candidates: Candidate[] = [...exact];
 
   // 0. Provisions of the official library whose title says what the question asks (an Article of the Limitation Act's Schedule, "Punishment

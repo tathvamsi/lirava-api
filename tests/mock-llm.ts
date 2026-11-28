@@ -51,6 +51,20 @@ export async function startMockLlm(): Promise<MockLlm> {
             JSON.stringify({ choices: [{ message: { role: "assistant", content: "- SUMMARY-MARK: client Ram Kumar, cheque dishonour, Section 138 NI Act, notice sent 4 March." }, finish_reason: "stop" }] }),
           );
         }
+        // The translator call (services/legal/translate.ts): a lawyer's message into English, answered at once, not streamed.
+        if (system.includes("You translate a lawyer's message into English")) {
+          const english = user.includes("MOCK_REFUSE")
+            ? "I'm sorry, I cannot help with that."
+            : user.includes("MOCK_UNCHANGED")
+              ? user
+              : user.includes("ಸಾಲ") // Kannada "loan"
+                ? "What is the limitation period for filing a suit to recover money lent?"
+                : user.includes("ಜಾಮೀನು") // Kannada "bail"
+                  ? "Draft an anticipatory bail application for this case"
+                  : `Translated: ${user}`;
+          res.setHeader("Content-Type", "application/json");
+          return void res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: english }, finish_reason: "stop" }] }));
+        }
         const isContinuation = user.startsWith("Continue exactly where you stopped");
         const allText = body.messages.map((m) => asText(m.content)).join("\n");
         // "CUTOFF" in a question: the first answer stops early (finish_reason "length"); its continuation finishes.

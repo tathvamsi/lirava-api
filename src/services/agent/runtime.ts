@@ -35,6 +35,7 @@ import { decideRetrieval, hasLegalSignal } from "./retrieval-gate.js";
 import { config } from "../../config.js";
 import { MODEL_UNAVAILABLE_MESSAGE } from "../legal/notice.js";
 import { retrieveLegalContext } from "../legal/rag.js";
+import { translateToEnglish, type Translation } from "../legal/translate.js";
 import { getAgentPersonaPrompt } from "./personas.js";
 import { routeLegalTask, type RoutingDecision } from "./router.js";
 import { extractTextFromFile, type Attachment } from "../files/index.js";
@@ -260,6 +261,11 @@ export async function sendMessage(
   runState.currentStep = 1;
 
   const generateInner = async (): Promise<{ userMessage: MessageRecord; assistantMessage?: MessageRecord }> => {
+  // A message in another language is translated into English straight away, while the chat history and documents load, so the steps
+  // below that work in English (routing, the retrieval gate, the searches) understand it. It is null for English text (no model call),
+  // or when the translation fails or is slow: the steps then work as they always did. See legal/translate.ts.
+  const translating: Promise<Translation | null> = translateToEnglish(userText, { signal: abortController.signal }).catch(() => null);
+
   // 2. Chat history. Older messages live on as a running summary saved with the chat; the messages after it are
   // loaded here (this user's own conversation only) and the newest ones that fit the model's window are used.
   const { summary: chatSummary, history: historyRows } = await getChatContext(conversationId, userId, userMsg.id, 40);
@@ -398,14 +404,25 @@ export async function sendMessage(
         ? intakeTask({ original: intakeReply?.original ?? userText, known: intakePlan.known, details: intakeReply ? userText : undefined, language: detectLanguage(userText) })
         : null;
     const taskText = answering ? withAnsweredNote(userText, originalRequest) : intakeTaskText ?? (langAnswer ? languageAnsweredTask(langAnswer) : userText);
+    // The request in English, when it was written in another language. The lawyer's own words are what is translated: for the answer to a
+    // question card that is the original request, not the short reply.
+    const translateSource = originalRequest ?? userText;
+    const translation = translateSource === userText ? await translating : await translateToEnglish(translateSource, { signal: abortController.signal }).catch(() => null);
+    const englishText = translation?.english ?? null;
+    // What the steps that read English look at: the translation first, then the message as written (it may name a section in its own script).
+    const analysisText = englishText ? `${englishText}\n${taskText}` : taskText;
+    if (translation) {
+      console.log(`\x1b[36m[Translate]\x1b[0m 🌐 ${translation.language} -> English: "${translation.english.slice(0, 120)}"`);
+      emit({ type: "translation", vakilId, userId, conversationId, data: { messageId: userMsg.id, language: translation.language, english: translation.english } });
+    }
     // A plan or strategy opens as an artifact, a notice or draft in the document editor (see output-mode.ts).
-    const outputMode = classifyOutput(originalRequest ?? userText);
+    const outputMode = classifyOutput(originalRequest ?? userText) ?? (englishText ? classifyOutput(englishText) : null);
 
     let routing: RoutingDecision | null = null;
     let targetSubAgent = vakilId;
 
     if (isMasterOrGeneral) {
-      routing = routeLegalTask(taskText, attachments?.length || 0);
+      routing = routeLegalTask(analysisText, attachments?.length || 0);
       targetSubAgent = routing.target;
       console.log(`\x1b[35m[MasterAgent]\x1b[0m ⚖️ Analyzed task -> Delegating to ${routing.name} (${routing.role}). Reason: ${routing.reason}`);
       emit({ type: "agent_routing", vakilId, userId, data: routing });
@@ -417,7 +434,7 @@ export async function sendMessage(
     // Knowledge bases the user attached to this chat or its matter count as case context, like a matter's own files.
     const knowledgeIds = await linkedKnowledgeIds(userId, conversationId, conversation.matterId ?? null);
     const gate = decideRetrieval({
-      text: taskText,
+      text: analysisText,
       hasAttachments: (attachments?.length ?? 0) > 0,
       onlyImages: (attachments?.length ?? 0) > 0 && (attachments ?? []).every((a) => isImageName(a.name)),
       inMatter: Boolean(conversation.matterId) || knowledgeIds.length > 0,
@@ -430,10 +447,10 @@ export async function sendMessage(
     const priorLegal = gate.reason === "follow-up" ? [...cleanHistory].reverse().find((m) => m.role === "user" && hasLegalSignal(m.content))?.content : undefined;
     const searchText = priorLegal ? `${priorLegal.slice(0, 300)} ${taskText}` : taskText;
     const [ragResult, documentHits] = await Promise.all([
-      gate.statutes ? withTimeout(retrieveLegalContext(searchText).catch(() => null), config.upstreamTimeoutMs * 2, null) : Promise.resolve(null),
+      gate.statutes ? withTimeout(retrieveLegalContext(searchText, 1400, { english: englishText }).catch(() => null), config.upstreamTimeoutMs * 2, null) : Promise.resolve(null),
       gate.documents
         ? withTimeout(
-            searchDocuments(userId, { conversationId, matterId: conversation.matterId ?? null, knowledgeIds }, taskText, 5).catch(() => [] as DocumentHit[]),
+            searchDocuments(userId, { conversationId, matterId: conversation.matterId ?? null, knowledgeIds }, analysisText, 5).catch(() => [] as DocumentHit[]),
             config.upstreamTimeoutMs,
             [] as DocumentHit[],
           )
@@ -487,7 +504,7 @@ export async function sendMessage(
 
     // The tree entries are labelled T1, T2… so the answer can cite them. They become sources only if the answer does
     // cite them (see keepCitedTreeSources below).
-    const knowledgeTree = buildKnowledgeTreeSources(taskText, knowledgeNodes);
+    const knowledgeTree = buildKnowledgeTreeSources(analysisText, knowledgeNodes);
     if (knowledgeTree.text) {
       sections.push({ id: "knowledge-tree", text: knowledgeTree.text, floorTokens: 180, shedOrder: 45 });
       citations = [...citations, ...knowledgeTree.citations];
