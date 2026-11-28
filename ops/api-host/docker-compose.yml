@@ -1,0 +1,21 @@
+# Runs the API as one always-on process. See README.md in this folder for why, and for the steps.
+#   cd ops/api-host && docker compose up -d --build
+services:
+  api:
+    build:
+      context: ../..
+    image: lirava-api:latest
+    # The same settings the Vercel deployment uses (DATABASE_URL, SESSION_SECRET, CORS_ORIGINS, ...), kept in the repo-root .env.
+    env_file: ../../.env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      HOST: 0.0.0.0
+    # Only the machine itself (and the tunnel running on it) can reach the API; nothing is opened to the internet.
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    # A 1 GB machine also needs room for the system and the tunnel.
+    mem_limit: 600m

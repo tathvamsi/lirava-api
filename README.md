@@ -40,6 +40,7 @@ pnpm test                 # needs a reachable PostgreSQL in DATABASE_URL
 - `GET /health` is liveness; `GET /ready` checks PostgreSQL. The Docker health check uses `/ready`.
 - Set `TRUST_PROXY=true` only when the backend is reached through the web app or a trusted proxy.
 - `docker build -t lirava-api .` then run with the env file and a volume on `/data`.
+- The event bus and run state live in one process's memory, so live answers (and scheduled automations) need one always-on process, not several serverless instances: see `ops/api-host/README.md`.
 
 ## Known limits
 
