@@ -212,7 +212,9 @@ export async function retrieveLegalContext(query: string, maxChars = 1400): Prom
   });
 
   // Only what is really about the question is attached; nothing found means no sources, not four weak ones.
-  const relevant = selectRelevant(unique, query);
+  // Judged against the question WITH its English hints (`trimmed`), the words it was searched with. Judging a Kannada, Hindi, Marathi,
+  // Tamil or Telugu question by its own words compared them with English statutes, found nothing in common and dropped every source.
+  const relevant = selectRelevant(unique, trimmed);
   if (!relevant.length) return null;
 
   const chosen = relevant.slice(0, MAX_CANDIDATES);

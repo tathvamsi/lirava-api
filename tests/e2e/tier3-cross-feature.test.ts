@@ -1,8 +1,10 @@
 import "../mocks/setup.js";
 
-import { describe, it, beforeEach, afterEach } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import app from "../../src/index.js";
+import { config } from "../../src/config.js";
+import { startMockLlm, type MockLlm } from "../mock-llm.js";
 import {
   setupTestHarness,
   restoreMockEmbeddingsFetch,
@@ -19,6 +21,18 @@ import { createTestUser } from "../helpers.js";
 
 describe("Tier 3: Cross-Feature Integration Pipelines (Pairwise & E2E)", () => {
   let harness: ReturnType<typeof setupTestHarness>;
+
+  // Pipeline 4 asks for an answer from the model. It must not depend on the model server the machine's .env names (it may be down, and
+  // the route then correctly answers 503 instead of inventing text), so the model is a local stand-in, as in the other suites.
+  let mockLlm: MockLlm;
+  before(async () => {
+    mockLlm = await startMockLlm();
+    config.customLlmBaseUrl = mockLlm.url;
+    config.upstreamTimeoutMs = 5000;
+  });
+  after(async () => {
+    await mockLlm.close();
+  });
 
   beforeEach(() => {
     harness = setupTestHarness();

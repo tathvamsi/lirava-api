@@ -1,7 +1,21 @@
-import { test } from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert";
 import app from "../src/index.js";
+import { config } from "../src/config.js";
 import { createTestUser } from "./helpers.js";
+import { startMockLlm, type MockLlm } from "./mock-llm.js";
+
+// The route answers with a real model and refuses to invent text when none is reachable (503). The test must not depend on whatever
+// model server the machine's .env names (it may be down), so the model is a local stand-in, as in the other suites.
+let mock: MockLlm;
+before(async () => {
+  mock = await startMockLlm();
+  config.customLlmBaseUrl = mock.url;
+  config.upstreamTimeoutMs = 5000;
+});
+after(async () => {
+  await mock.close();
+});
 
 test("Legal answers need a signed-in user", async () => {
   const res = await app.request("/api/legal/answer", {

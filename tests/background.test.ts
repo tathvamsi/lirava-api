@@ -123,10 +123,20 @@ describe("answers are written in the background", () => {
     const conv = await newChat(app, user, `conv_bgstop_${Date.now()}`);
     await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "SLOW answer please", conversationId: conv, background: true }));
 
-    // Wait until a few words are being written, then stop.
+    // Wait until a few words have really been written, then stop. (Not a fixed pause after "running": with a remote database the
+    // steps before the model call take seconds, and stopping before any word is written leaves nothing to keep.)
     const { runningFor } = await import("../src/services/agent/runtime.js");
-    await waitFor(async () => runningFor(user.id)[conv] === "running", 8000, "the run to start");
-    await sleep(700);
+    const { onEvent } = await busBus();
+    let words = 0;
+    const off = onEvent((event) => {
+      if (event.type === "message_delta" && event.userId === user.id) words++;
+    });
+    try {
+      await waitFor(async () => runningFor(user.id)[conv] === "running", 8000, "the run to start");
+      await waitFor(async () => words >= 3, 30000, "a few words to be written");
+    } finally {
+      off();
+    }
     const stop = await app.request("/api/agent/abort", post(user, { vakilId: "soli_master", conversationId: conv }));
     assert.equal((await stop.json()).aborted, true);
 

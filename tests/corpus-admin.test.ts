@@ -88,7 +88,10 @@ describe("corpus and user tools for the admin app", () => {
 
   it("reports the provider without exposing keys", async () => {
     const body = await (await call(admin, "/system")).json();
-    assert.ok(["own server", "NVIDIA NIM"].includes(body.provider));
+    // The provider is named by its label ("Lirava model", "NVIDIA" or "Sarvam") and is the one marked as the default in the list.
+    const labels = (body.providers as Array<{ label: string; isDefault: boolean }>).map((p) => p.label);
+    assert.ok(labels.includes(body.provider), `${body.provider} is one of the providers listed`);
+    assert.equal((body.providers as Array<{ label: string; isDefault: boolean }>).find((p) => p.isDefault)?.label, body.provider);
     const text = JSON.stringify(body);
     assert.equal(text.includes(process.env.NVIDIA_API_KEY || "no-key-set"), false);
   });

@@ -166,6 +166,13 @@ export function createMockSql(dbInstance?: MockDatabase): postgres.Sql {
     if (upper.includes("PG_ADVISORY_XACT_LOCK") || upper.includes("PG_ADVISORY_LOCK")) {
       return [{ pg_advisory_xact_lock: null }];
     }
+    // withSchemaLock (services/db/schema-lock.ts) tries the lock without waiting and reads `ok`; nothing else holds it here.
+    if (upper.includes("PG_TRY_ADVISORY_XACT_LOCK")) {
+      return [{ ok: true }];
+    }
+    if (upper.startsWith("SET LOCAL")) {
+      return [];
+    }
 
     // Schema inspection
     if (upper.includes("PG_GET_EXPR")) {
