@@ -27,6 +27,8 @@ Gaps: No charge-sheet or bail order is in the documents.
 
 Next move: Ask the investigating officer for the case diary.
 
+When the user asks for a chronology, timeline, date list or sequence of events, write that part as a table with the columns Date | Event | Source, oldest first, one row per event, each date written in full (for example 16 August 2025). Put the source label such as [D1] in the Source column. Do not write a chronology as a paragraph.
+
 Do not use this format for a greeting, thanks, or a question you are asking the user.`;
 
 /** Added to an answer by the app, not the model, when a legal question found nothing in the library or in the user's documents. */

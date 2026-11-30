@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { emit } from "../bus/index.js";
-import { getConversation, listConversations, listRecentMessages } from "../chats/store.js";
+import { deleteConversation, getConversation, listConversations, listRecentMessages } from "../chats/store.js";
 import { pgData } from "../data/pg.js";
 import { getPreferences } from "../preferences/index.js";
 import { initializeMatterKnowledgeTree } from "../casebrain/index.js";
@@ -202,9 +202,27 @@ export async function setMatterStatus(id: string, userId: string, status: (typeo
   return rows[0] ? toMatter(rows[0]) : null;
 }
 
+/** The placeholder name a matter has until the papers have been read. */
+export const UNNAMED_MATTER = "New case";
+
 /**
- * Deletes a matter with its timeline, case file and papers. Chats, notes and automations that pointed at it are kept and
- * simply detached, so no conversation is lost.
+ * Fills in what the papers showed. Only empty details (and the placeholder name) are filled: anything the lawyer typed or
+ * edited is never overwritten.
+ */
+export async function fillMatterDetails(id: string, userId: string, found: { title?: string; client?: string; court?: string }): Promise<void> {
+  const sql = await pgData();
+  await sql`
+    UPDATE app_matters SET
+      title = CASE WHEN title = ${UNNAMED_MATTER} AND ${found.title || ""} <> '' THEN ${found.title || ""} ELSE title END,
+      client = CASE WHEN client = '' AND ${found.client || ""} <> '' THEN ${found.client || ""} ELSE client END,
+      court = CASE WHEN court = '' AND ${found.court || ""} <> '' THEN ${found.court || ""} ELSE court END,
+      updated_at = ${Date.now()}
+    WHERE id = ${id} AND user_id = ${userId}`;
+}
+
+/**
+ * Deletes a matter with its timeline, case file, papers and every chat under it. Notes and automations that pointed at it
+ * are kept and simply detached.
  */
 export async function deleteMatter(id: string, userId: string): Promise<boolean> {
   const sql = await pgData();
@@ -216,10 +234,13 @@ export async function deleteMatter(id: string, userId: string): Promise<boolean>
   const detach = async (run: () => Promise<unknown>) => {
     try { await run(); } catch { /* the table does not exist when its feature was never used */ }
   };
-  await detach(() => sql`UPDATE chat_conversations SET matter_id = NULL WHERE matter_id = ${id} AND user_id = ${userId}`);
+  // The chats under the matter go with it, with their messages, artifacts and chat-only papers.
+  const chats = await sql`SELECT id FROM chat_conversations WHERE matter_id = ${id} AND user_id = ${userId}`.catch(() => []);
+  for (const chat of chats) await deleteConversation(chat.id as string, userId).catch((err) => console.warn("[matters] could not delete a chat:", (err as Error).message));
   await detach(() => sql`UPDATE user_notes SET matter_id = NULL WHERE matter_id = ${id} AND user_id = ${userId}`);
   await detach(() => sql`UPDATE automations SET matter_id = NULL WHERE matter_id = ${id} AND user_id = ${userId}`);
   await detach(async () => (await import("../casebrain/index.js")).deleteMatterNodes(userId, id));
+  await detach(() => sql`DELETE FROM matter_sides WHERE matter_id = ${id} AND user_id = ${userId}`);
   await detach(() => sql`DELETE FROM matter_case_files WHERE matter_id = ${id} AND user_id = ${userId}`);
   await sql`DELETE FROM app_matter_events WHERE matter_id = ${id} AND user_id = ${userId}`;
   await sql`DELETE FROM app_matters WHERE id = ${id} AND user_id = ${userId}`;

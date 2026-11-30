@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import {
   createMatter,
+  fillMatterDetails,
+  UNNAMED_MATTER,
   deleteMatter,
   MATTER_STATUSES,
   setMatterStatus,
@@ -10,7 +12,11 @@ import {
   resolveMatterCheckpoint,
   type MatterIntake,
 } from "../services/repo/index.js";
-import { advanceCaseFile, getCaseFile } from "../services/casefile/index.js";
+import { getCaseFile } from "../services/casefile/index.js";
+import { deriveDetails, inferSides, isSide, oppositeOf, routeDocuments, sidesAreClear } from "../services/casefile/analysis.js";
+import { startCaseFileJob } from "../services/casefile/background.js";
+import { clearMatterSide, getMatterSide, setMatterSide } from "../services/casefile/side.js";
+import { attachDocumentsToMatter, listMatterDocuments } from "../services/documents/index.js";
 import { createNode, deleteNode, ensureSections, importCaseFile, listNodes, updateNode, type NodeInput } from "../services/casebrain/index.js";
 import { requireAuth, type AuthEnv } from "../middleware/auth.js";
 
@@ -48,8 +54,8 @@ function cleanIntake(value: unknown): MatterIntake | null {
 
 mattersRoutes.post("/", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-  const title = text(body?.title, 200);
-  if (!title) return c.json({ error: "A matter name is required." }, 400);
+  // A matter can be started with nothing but papers: it is named after what they show once they have been read.
+  const title = text(body?.title, 200) || UNNAMED_MATTER;
   const intake = cleanIntake(body?.intake);
   if (body?.intake && !intake) return c.json({ error: "Tell your counsel a little about the case first." }, 400);
   const nextDate = text(body?.nextDate, 32) || intake?.deadline || "";
@@ -90,11 +96,80 @@ mattersRoutes.post("/:id/case-file/build", async (c) => {
   const matter = await getMatterForUser(c.req.param("id"), userId);
   if (!matter) return c.json({ error: "Matter not found." }, 404);
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-  try {
-    return c.json({ caseFile: await advanceCaseFile(userId, matter.id, { restart: body?.restart === true }) });
-  } catch {
-    return c.json({ error: "The case file could not be built. Try again." }, 502);
+  const restart = body?.restart === true;
+  // Reading happens on the server in the background; this returns at once and the page watches the status.
+  startCaseFileJob(userId, matter.id, { restart });
+  const current = await getCaseFile(userId, matter.id).catch(() => null);
+  if (restart || !current) {
+    return c.json({ caseFile: { status: "building", progress: { done: 0, total: 0, failed: 0 }, content: null, skipped: [], checkpointEventId: null, error: null, updatedAt: Date.now() } });
   }
+  return c.json({ caseFile: current });
+});
+
+/** Puts papers the user already uploaded into this matter. No chat is started. */
+mattersRoutes.post("/:id/documents", async (c) => {
+  const userId = c.get("user").id;
+  const matter = await getMatterForUser(c.req.param("id"), userId);
+  if (!matter) return c.json({ error: "Matter not found." }, 404);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const ids = (Array.isArray(body?.fileIds) ? body.fileIds : []).filter((v): v is string => typeof v === "string").slice(0, 100);
+  const attached = await attachDocumentsToMatter(userId, ids, matter.id);
+  // The papers are read on the server from here, whether or not the page stays open.
+  if (attached > 0) startCaseFileJob(userId, matter.id);
+  return c.json({ attached });
+});
+
+/**
+ * What the master made of the papers: which specialist took each document, who the documents name as accused, victim,
+ * complainant and witnesses, and which side the lawyer has said we are on (null until they answer).
+ */
+mattersRoutes.get("/:id/analysis", async (c) => {
+  const userId = c.get("user").id;
+  const matter = await getMatterForUser(c.req.param("id"), userId);
+  if (!matter) return c.json({ error: "Matter not found." }, 404);
+  const [docs, caseFile, ourSide] = await Promise.all([listMatterDocuments(userId, matter.id), getCaseFile(userId, matter.id), getMatterSide(userId, matter.id)]);
+  const sides = caseFile?.content ? inferSides(caseFile.content.parties) : null;
+  const details = sides ? { ...(caseFile?.details ?? deriveDetails(sides, docs.map((d) => d.kind ?? "other"), "")), oppositeParty: ourSide ? oppositeOf(sides, ourSide.side) : "" } : null;
+  const content = caseFile?.content ?? null;
+  const highlights = content
+    ? {
+        chronology: [...content.chronology].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 15).map((e) => ({ date: e.date, what: e.what, source: e.source })),
+        facts: content.facts.slice(0, 10).map((f) => ({ text: f.text, source: f.source })),
+        claims: content.claims.slice(0, 8).map((f) => ({ text: f.text, source: f.source })),
+        counts: { documents: content.documents.length, parties: content.parties.length, events: content.chronology.length, facts: content.facts.length },
+      }
+    : null;
+  return c.json({
+    highlights,
+    details,
+    routing: routeDocuments(docs.map((d) => ({ id: d.id, name: d.name, kind: d.kind, status: d.status, duplicateOf: d.duplicateOf }))),
+    caseFile: caseFile ? { status: caseFile.status, progress: caseFile.progress, error: caseFile.error } : null,
+    sides,
+    clear: sides ? sidesAreClear(sides) : false,
+    ourSide,
+    // The question to put to the lawyer: asked as soon as the papers have been read, and until it is answered.
+    mustAskSide: caseFile?.status === "ready" && !ourSide,
+  });
+});
+
+/** The lawyer's answer to "are we for the accused or for the victim?". */
+mattersRoutes.put("/:id/side", async (c) => {
+  const userId = c.get("user").id;
+  const matter = await getMatterForUser(c.req.param("id"), userId);
+  if (!matter) return c.json({ error: "Matter not found." }, 404);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (body?.side === null) {
+    await clearMatterSide(userId, matter.id);
+    return c.json({ ourSide: null });
+  }
+  if (!isSide(body?.side)) return c.json({ error: "Say whether we act for the accused or for the victim." }, 400);
+  const party = text(body?.party, 200);
+  // Now we know who the client is, so the matter's client is filled in (only if it was left empty).
+  if (party) await fillMatterDetails(matter.id, userId, { client: party }).catch(() => undefined);
+  const saved = await setMatterSide(userId, matter.id, body.side, party);
+  const caseFile = await getCaseFile(userId, matter.id);
+  const opposite = caseFile?.content ? oppositeOf(inferSides(caseFile.content.parties), body.side) : "";
+  return c.json({ ourSide: saved, oppositeParty: opposite });
 });
 
 // ---------------- The case knowledge tree ----------------
@@ -155,7 +230,7 @@ mattersRoutes.patch("/:id", async (c) => {
   return c.json({ matter });
 });
 
-/** Deletes a matter for good, with its timeline, case file and papers. Its chats are kept, detached from it. */
+/** Deletes a matter for good, with its timeline, case file and papers. Every chat under it is deleted too. */
 mattersRoutes.delete("/:id", async (c) => {
   const ok = await deleteMatter(c.req.param("id"), c.get("user").id);
   if (!ok) return c.json({ error: "Matter not found." }, 404);

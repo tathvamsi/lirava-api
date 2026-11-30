@@ -355,6 +355,35 @@ export async function linkDocuments(userId: string, fileIds: string[], conversat
     WHERE user_id = ${userId} AND id = ANY(${fileIds})`;
 }
 
+/** The text read from one of the user's own documents, page by page (null when it is not theirs). */
+export async function getDocumentText(userId: string, documentId: string): Promise<{ name: string; mime: string; unit: string; pages: Array<{ page: number; text: string }> } | null> {
+  const sql = await pg();
+  const docs = await sql`SELECT name, mime, unit FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId} LIMIT 1`;
+  if (!docs[0]) return null;
+  const rows = await sql`SELECT page, text FROM document_chunks WHERE document_id = ${documentId} AND user_id = ${userId} ORDER BY page ASC, idx ASC`;
+  const byPage = new Map<number, string[]>();
+  for (const r of rows) {
+    const list = byPage.get(Number(r.page)) ?? [];
+    list.push(r.text as string);
+    byPage.set(Number(r.page), list);
+  }
+  const { joinChunks } = await import("../casefile/extract.js");
+  return {
+    name: docs[0].name as string,
+    mime: docs[0].mime as string,
+    unit: docs[0].unit as string,
+    pages: Array.from(byPage.entries()).map(([page, chunks]) => ({ page, text: joinChunks(chunks) })),
+  };
+}
+
+/** Puts already-uploaded papers into a matter (without any chat). Only the user's own papers are touched. */
+export async function attachDocumentsToMatter(userId: string, fileIds: string[], matterId: string): Promise<number> {
+  if (!fileIds.length) return 0;
+  const sql = await pg();
+  const rows = await sql`UPDATE matter_documents SET matter_id = ${matterId} WHERE user_id = ${userId} AND id = ANY(${fileIds}) RETURNING id`;
+  return rows.length;
+}
+
 export async function indexedStatus(userId: string, fileIds: string[]): Promise<Map<string, IndexStatus>> {
   const map = new Map<string, IndexStatus>();
   if (!fileIds.length) return map;

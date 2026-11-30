@@ -47,6 +47,8 @@ import { activeProvider, defaultProvider, llmModel, providerFor, publicProviders
 import { intakeMessage, intakeReplyTo, intakeTask, isThinReply, matterFactsBrief, planIntake } from "./intake.js";
 import { getCaseFile } from "../casefile/index.js";
 import { listNodes } from "../casebrain/index.js";
+import { getMatterSide } from "../casefile/side.js";
+import { sideDirective } from "../casefile/analysis.js";
 import { buildKnowledgeTreeSources, keepCitedTreeSources } from "../casebrain/context.js";
 import { getPreferences } from "../preferences/index.js";
 import { CLARIFY_ANSWERED, decideClarify, hasAskBlock, isAnswersMessage, plainAsk, withAnsweredNote } from "./clarify.js";
@@ -329,6 +331,7 @@ export async function sendMessage(
     // A bail petition has a fixed checklist (who it is for, which court, what the case is, arrest and custody) that is
     // checked against the matter and the case file, and only what is missing is asked (see intake.ts).
     const caseFile = matterId ? await withTimeout(getCaseFile(userId, matterId).then((v) => v?.content ?? null).catch(() => null), 3000, null) : null;
+    const ourSide = matterId ? await withTimeout(getMatterSide(userId, matterId).catch(() => null), 1500, null) : null;
     const knowledgeNodes = matterId ? await withTimeout(listNodes(userId, matterId).catch(() => []), 1500, []) : [];
     const savedLanguageEarly = await withTimeout(getPreferences(userId).then((p) => p.documentLanguage).catch(() => undefined), 1500, undefined);
     const intakeReply = intakeReplyTo(cleanHistory, userText);
@@ -548,7 +551,7 @@ export async function sendMessage(
     if (matter) {
       sections.push({
         id: "matter",
-        text: `CURRENT MATTER CONTEXT:\nMatter: ${matter.title}\nClient: ${matter.client || "Not recorded"}\nCourt / forum: ${matter.court || "Not recorded"}\nMatter notes: ${(matter.notes || "None recorded").slice(0, 1500)}${matterFactsBrief(matter, caseFile) ? `\n${matterFactsBrief(matter, caseFile)}` : ""}`,
+        text: `CURRENT MATTER CONTEXT:\nMatter: ${matter.title}\nClient: ${matter.client || "Not recorded"}\nCourt / forum: ${matter.court || "Not recorded"}\nMatter notes: ${(matter.notes || "None recorded").slice(0, 1500)}${matterFactsBrief(matter, caseFile) ? `\n${matterFactsBrief(matter, caseFile)}` : ""}${ourSide ? `\n${sideDirective(ourSide.side, ourSide.party)}` : ""}`,
         tail: `Keep this matter context in mind, but do not invent facts not supplied by the user or sources.`,
         floorTokens: 120,
         shedOrder: 30,

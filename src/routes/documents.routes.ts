@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { matterOwned } from "../services/data/pg.js";
-import { listMatterDocuments, setDocumentKind } from "../services/documents/index.js";
+import { getDocumentText, listMatterDocuments, setDocumentKind } from "../services/documents/index.js";
 import { DOC_KIND_LABEL, isDocKind } from "../services/documents/classify.js";
 import { requireAuth, type AuthEnv } from "../middleware/auth.js";
 
@@ -20,6 +20,13 @@ documentsRoutes.get("/", async (c) => {
     console.error("[documents] list failed:", err);
     return c.json({ error: "Could not load the documents." }, 500);
   }
+});
+
+/** The text read from one document, page by page, for the viewer. Someone else's document looks like one that does not exist. */
+documentsRoutes.get("/:id/text", async (c) => {
+  const doc = await getDocumentText(c.get("user").id, c.req.param("id")).catch(() => null);
+  if (!doc) return c.json({ error: "Document not found" }, 404);
+  return c.json(doc);
 });
 
 /** Correct the type the platform guessed. The case file reads the corrected type next time it is built. */

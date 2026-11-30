@@ -18,6 +18,7 @@ const server = serve(
     console.log(`[soli-backend] listening on http://${config.host}:${info.port} (${config.nodeEnv})`);
     // Scheduled automations run only in the real server, never when the app is loaded by tests.
     startAutomationScheduler();
+    void import("./services/casefile/background.js").then((m) => m.resumeCaseFileJobs()).catch(() => undefined);
   },
 );
 

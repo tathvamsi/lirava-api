@@ -1,0 +1,44 @@
+/**
+ * Reads a matter's papers on the server, with no browser needed. The build is resumable (casefile/index.ts), so this just keeps
+ * calling it until it is done. Closing the tab, or restarting the server, loses nothing: a restart picks unfinished builds up again.
+ */
+import { advanceCaseFile, listBuildingCaseFiles } from "./index.js";
+import { importCaseFile } from "../casebrain/index.js";
+
+const jobs = new Map<string, Promise<void>>();
+const MAX_ROUNDS = 60;
+
+/** Starts reading in the background and returns at once. Does nothing if this matter is already being read. */
+export function startCaseFileJob(userId: string, matterId: string, options: { restart?: boolean } = {}): void {
+  if (jobs.has(matterId)) return;
+  const job = (async () => {
+    try {
+      let view = await advanceCaseFile(userId, matterId, { restart: options.restart });
+      for (let round = 0; round < MAX_ROUNDS && view.status === "building"; round++) {
+        view = await advanceCaseFile(userId, matterId);
+      }
+      // What the papers say goes into the case tree by itself (as items for the lawyer to confirm).
+      if (view.status === "ready") {
+        const { added } = await importCaseFile(userId, matterId).catch((err) => {
+          console.warn("[casefile] could not fill the case tree:", (err as Error).message);
+          return { added: 0 };
+        });
+        if (added) console.log(`[casefile] ${added} item(s) added to the case tree of ${matterId}`);
+      }
+    } catch (err) {
+      console.warn("[casefile] background read failed:", (err as Error).message);
+    } finally {
+      jobs.delete(matterId);
+    }
+  })();
+  jobs.set(matterId, job);
+}
+
+/** Called once when the server starts: carries on with any matter that was being read when it stopped. */
+export async function resumeCaseFileJobs(): Promise<void> {
+  const pending = await listBuildingCaseFiles().catch(() => []);
+  for (const { userId, matterId } of pending) startCaseFileJob(userId, matterId);
+  if (pending.length) console.log(`[casefile] resuming ${pending.length} unfinished read(s)`);
+}
+
+export const caseFileJobRunning = (matterId: string) => jobs.has(matterId);

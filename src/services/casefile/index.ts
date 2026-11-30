@@ -13,7 +13,8 @@ import { getSql } from "../db/postgres.js";
 import { withSchemaLock } from "../db/schema-lock.js";
 import { listMatterDocuments } from "../documents/index.js";
 import { kindPriority } from "../documents/classify.js";
-import { addMatterEvent } from "../repo/index.js";
+import { addMatterEvent, fillMatterDetails } from "../repo/index.js";
+import { deriveDetails, inferSides, type DerivedDetails } from "./analysis.js";
 import {
   EXTRACTION_SYSTEM,
   extractionPrompt,
@@ -82,6 +83,8 @@ export interface CaseFileView {
   content: CaseFileContent | null;
   /** Documents that were not read, and why. */
   skipped: Array<{ name: string; reason: string }>;
+  /** The case name, forum and kind of case the papers show. */
+  details: DerivedDetails | null;
   /** The "confirm these facts" checkpoint on the matter's timeline. */
   checkpointEventId: string | null;
   error: string | null;
@@ -142,7 +145,7 @@ async function readRow(userId: string, matterId: string) {
 async function save(
   userId: string,
   matterId: string,
-  patch: { status: CaseFileStatus; progress: Progress | null; data?: { content: CaseFileContent; skipped: Array<{ name: string; reason: string }> } | null; error?: string | null; checkpointEventId?: string | null },
+  patch: { status: CaseFileStatus; progress: Progress | null; data?: { content: CaseFileContent; skipped: Array<{ name: string; reason: string }>; details?: DerivedDetails } | null; error?: string | null; checkpointEventId?: string | null },
 ) {
   const sql = await pg();
   const now = Date.now();
@@ -162,12 +165,13 @@ async function save(
 
 function toView(row: Record<string, any>): CaseFileView {
   const progress = (row.progress ?? null) as Progress | null;
-  const data = (row.data ?? null) as { content?: CaseFileContent; skipped?: Array<{ name: string; reason: string }> } | null;
+  const data = (row.data ?? null) as { content?: CaseFileContent; skipped?: Array<{ name: string; reason: string }>; details?: DerivedDetails } | null;
   return {
     status: row.status as CaseFileStatus,
     progress: { done: progress?.done ?? 0, total: progress?.total ?? 0, failed: progress?.failed ?? 0 },
     content: data?.content ?? null,
     skipped: data?.skipped ?? [],
+    details: data?.details ?? null,
     checkpointEventId: (row.checkpoint_event_id as string | null) ?? null,
     error: (row.error as string | null) ?? null,
     updatedAt: Number(row.updated_at),
@@ -230,7 +234,12 @@ export async function advanceCaseFile(
 ): Promise<CaseFileView> {
   const existing = await readRow(userId, matterId);
   if (existing && existing.status === "ready" && !options.restart) return toView(existing);
-  if (running.has(matterId) && existing) return toView(existing);
+  // A build is already working on this matter (from here or from the background job): report it, never start a second one.
+  if (running.has(matterId)) {
+    return existing
+      ? toView(existing)
+      : { status: "building", progress: { done: 0, total: 0, failed: 0 }, content: null, skipped: [], details: null, checkpointEventId: null, error: null, updatedAt: Date.now() };
+  }
   running.add(matterId);
 
   try {
@@ -300,11 +309,21 @@ export async function advanceCaseFile(
       });
       checkpointEventId = event.id;
     }
+    // Fill in the case name, forum and kind of case from what the papers say, where the lawyer has not given them.
+    let details: DerivedDetails | undefined;
+    try {
+      const courtText = (await Promise.all(docs.slice(0, 10).map(async (d) => (await pagesOf(d.id)).slice(0, 2).map((p) => p.text).join(" ")))).join(" ");
+      const found = deriveDetails(inferSides(content.parties), docs.map((d) => d.kind ?? "other"), courtText);
+      details = found;
+      await fillMatterDetails(matterId, userId, { title: found.title, court: found.court });
+    } catch (err) {
+      console.warn("[casefile] could not fill matter details:", (err as Error).message);
+    }
     const allFailed = progress.failed >= progress.total;
     await save(userId, matterId, {
       status: allFailed ? "failed" : "ready",
       progress,
-      data: { content, skipped },
+      data: { content, skipped, details },
       checkpointEventId,
       error: allFailed ? "The model could not read the documents. Try again in a moment." : null,
     });
@@ -317,4 +336,11 @@ export async function advanceCaseFile(
   } finally {
     running.delete(matterId);
   }
+}
+
+/** Matters whose build was cut short (for example by a restart), so the server can pick them up again. */
+export async function listBuildingCaseFiles(): Promise<Array<{ userId: string; matterId: string }>> {
+  const sql = await pg();
+  const rows = await sql`SELECT user_id, matter_id FROM matter_case_files WHERE status = 'building'`;
+  return rows.map((r) => ({ userId: r.user_id as string, matterId: r.matter_id as string }));
 }

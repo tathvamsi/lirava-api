@@ -4,6 +4,7 @@
  * edits it by hand; the case file read from the papers can be imported into it as "proposed" nodes, which stay proposed until
  * the lawyer confirms them. Every node is scoped to its owner.
  */
+import { cleanName } from "../casefile/analysis.js";
 import crypto from "node:crypto";
 import { getSql } from "../db/postgres.js";
 import { withSchemaLock } from "../db/schema-lock.js";
@@ -296,10 +297,12 @@ export async function importCaseFile(userId: string, matterId: string): Promise<
   const sql = await pg();
   const sections = new Map<string, string>();
   for (const n of await listNodes(userId, matterId)) if (n.kind === "section") sections.set(n.title, n.id);
+  // Items an earlier read added and the lawyer never touched are replaced, so a re-read also clears out old or badly named ones.
+  await sql`DELETE FROM case_nodes WHERE matter_id = ${matterId} AND user_id = ${userId} AND origin = 'document' AND status = 'proposed'`;
   const hash = (s: string) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 16);
   type Src = { documentId: string; name: string; page: number };
   const items: Array<{ section: string; kind: NodeKind; title: string; body: string; date: string | null; src: Src; quote: string }> = [
-    ...content.parties.map((p) => ({ section: "Parties", kind: "party" as const, title: p.name, body: p.role, date: null, src: p.source, quote: p.quote })),
+    ...content.parties.filter((p) => cleanName(p.name)).map((p) => ({ section: "Parties", kind: "party" as const, title: cleanName(p.name), body: p.role, date: null, src: p.source, quote: p.quote })),
     ...content.chronology.map((e) => ({ section: "Chronology", kind: "event" as const, title: e.what, body: "", date: e.date, src: e.source, quote: e.quote })),
     ...content.facts.map((f) => ({ section: "Facts", kind: "fact" as const, title: f.text, body: "", date: null, src: f.source, quote: f.quote })),
     ...content.claims.map((f) => ({ section: "Arguments", kind: "argument" as const, title: f.text, body: "Claim made in the papers.", date: null, src: f.source, quote: f.quote })),
@@ -313,7 +316,7 @@ export async function importCaseFile(userId: string, matterId: string): Promise<
       INSERT INTO case_nodes (id, matter_id, user_id, parent_id, kind, title, body, date, sources, links, status, origin, origin_key, position, created_at, updated_at)
       VALUES (${`node_${crypto.randomUUID()}`}, ${matterId}, ${userId}, ${parent}, ${item.kind}, ${item.title.slice(0, 300)}, ${item.body.slice(0, 2000)}, ${item.date},
               ${sql.json([{ documentId: item.src.documentId, name: item.src.name, page: item.src.page, quote: item.quote.slice(0, 600) }] as any)}, ${sql.json([] as any)},
-              'proposed', 'document', ${key}, ${added}, ${now}, ${now})
+              'confirmed', 'document', ${key}, ${added}, ${now}, ${now})
       ON CONFLICT (matter_id, origin_key) WHERE origin_key IS NOT NULL DO NOTHING RETURNING id`;
     if (rows.length) added++;
   }
