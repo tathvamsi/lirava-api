@@ -9,11 +9,11 @@ const jobs = new Map<string, Promise<void>>();
 const MAX_ROUNDS = 60;
 
 /** Starts reading in the background and returns at once. Does nothing if this matter is already being read. */
-export function startCaseFileJob(userId: string, matterId: string, options: { restart?: boolean } = {}): void {
+export function startCaseFileJob(userId: string, matterId: string, options: { restart?: boolean; retryFailed?: boolean } = {}): void {
   if (jobs.has(matterId)) return;
   const job = (async () => {
     try {
-      let view = await advanceCaseFile(userId, matterId, { restart: options.restart });
+      let view = await advanceCaseFile(userId, matterId, { restart: options.restart, retryFailed: options.retryFailed });
       for (let round = 0; round < MAX_ROUNDS && view.status === "building"; round++) {
         view = await advanceCaseFile(userId, matterId);
       }

@@ -13,7 +13,7 @@ import {
   type MatterIntake,
 } from "../services/repo/index.js";
 import { getCaseFile } from "../services/casefile/index.js";
-import { deriveDetails, inferSides, isSide, oppositeOf, routeDocuments, sidesAreClear } from "../services/casefile/analysis.js";
+import { deriveDetails, inferSides, isCivil, nextHearing, isSide, oppositeOf, routeDocuments, sidesAreClear } from "../services/casefile/analysis.js";
 import { startCaseFileJob } from "../services/casefile/background.js";
 import { clearMatterSide, getMatterSide, setMatterSide } from "../services/casefile/side.js";
 import { attachDocumentsToMatter, listMatterDocuments } from "../services/documents/index.js";
@@ -97,11 +97,12 @@ mattersRoutes.post("/:id/case-file/build", async (c) => {
   if (!matter) return c.json({ error: "Matter not found." }, 404);
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   const restart = body?.restart === true;
+  const retryFailed = body?.retryFailed === true;
   // Reading happens on the server in the background; this returns at once and the page watches the status.
-  startCaseFileJob(userId, matter.id, { restart });
+  startCaseFileJob(userId, matter.id, { restart, retryFailed });
   const current = await getCaseFile(userId, matter.id).catch(() => null);
-  if (restart || !current) {
-    return c.json({ caseFile: { status: "building", progress: { done: 0, total: 0, failed: 0 }, content: null, skipped: [], checkpointEventId: null, error: null, updatedAt: Date.now() } });
+  if (restart || !current || (retryFailed && current.unread.length)) {
+    return c.json({ caseFile: { status: "building", progress: { done: 0, total: 0, failed: 0 }, unread: [], content: null, skipped: [], checkpointEventId: null, error: null, updatedAt: Date.now() } });
   }
   return c.json({ caseFile: current });
 });
@@ -142,12 +143,14 @@ mattersRoutes.get("/:id/analysis", async (c) => {
   return c.json({
     highlights,
     details,
+    nextHearing: content ? nextHearing(content.chronology, new Date().toISOString().slice(0, 10)) : null,
     routing: routeDocuments(docs.map((d) => ({ id: d.id, name: d.name, kind: d.kind, status: d.status, duplicateOf: d.duplicateOf }))),
-    caseFile: caseFile ? { status: caseFile.status, progress: caseFile.progress, error: caseFile.error } : null,
+    caseFile: caseFile ? { status: caseFile.status, progress: caseFile.progress, unread: caseFile.unread, error: caseFile.error } : null,
     sides,
     clear: sides ? sidesAreClear(sides) : false,
     ourSide,
     // The question to put to the lawyer: asked as soon as the papers have been read, and until it is answered.
+    civil: content ? isCivil(content.parties) : false,
     mustAskSide: caseFile?.status === "ready" && !ourSide,
   });
 });

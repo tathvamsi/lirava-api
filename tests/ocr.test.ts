@@ -120,7 +120,7 @@ describe("reading scanned documents with OCR", () => {
     reply = { status: 500, body: { error: "boom" } };
     const index = await upload("down.pdf", await blankPdf(2), "application/pdf");
     assert.equal(index.status, "no_text");
-    assert.match(index.note ?? "", /scanned document needs OCR/i);
+    assert.match(index.note ?? "", /scanned document.*OCR/i);
     reply = { status: 401, body: { error: "Unauthorised" } };
     assert.equal((await upload("denied.pdf", await blankPdf(2), "application/pdf")).status, "no_text");
   });

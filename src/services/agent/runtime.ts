@@ -48,7 +48,7 @@ import { intakeMessage, intakeReplyTo, intakeTask, isThinReply, matterFactsBrief
 import { getCaseFile } from "../casefile/index.js";
 import { listNodes } from "../casebrain/index.js";
 import { getMatterSide } from "../casefile/side.js";
-import { sideDirective } from "../casefile/analysis.js";
+import { isCivil, sideDirective } from "../casefile/analysis.js";
 import { buildKnowledgeTreeSources, keepCitedTreeSources } from "../casebrain/context.js";
 import { getPreferences } from "../preferences/index.js";
 import { CLARIFY_ANSWERED, decideClarify, hasAskBlock, isAnswersMessage, plainAsk, withAnsweredNote } from "./clarify.js";
@@ -551,7 +551,7 @@ export async function sendMessage(
     if (matter) {
       sections.push({
         id: "matter",
-        text: `CURRENT MATTER CONTEXT:\nMatter: ${matter.title}\nClient: ${matter.client || "Not recorded"}\nCourt / forum: ${matter.court || "Not recorded"}\nMatter notes: ${(matter.notes || "None recorded").slice(0, 1500)}${matterFactsBrief(matter, caseFile) ? `\n${matterFactsBrief(matter, caseFile)}` : ""}${ourSide ? `\n${sideDirective(ourSide.side, ourSide.party)}` : ""}`,
+        text: `CURRENT MATTER CONTEXT:\nMatter: ${matter.title}\nClient: ${matter.client || "Not recorded"}\nCourt / forum: ${matter.court || "Not recorded"}\nMatter notes: ${(matter.notes || "None recorded").slice(0, 1500)}${matterFactsBrief(matter, caseFile) ? `\n${matterFactsBrief(matter, caseFile)}` : ""}${ourSide ? `\n${sideDirective(ourSide.side, ourSide.party, isCivil(caseFile?.parties ?? []))}` : ""}`,
         tail: `Keep this matter context in mind, but do not invent facts not supplied by the user or sources.`,
         floorTokens: 120,
         shedOrder: 30,

@@ -77,11 +77,15 @@ interface Progress {
   done: number;
   /** Windows the model could not answer (counted, never hidden). */
   failed: number;
+  /** Which windows failed, so they can be read again without redoing the rest. */
+  failedWindows?: Array<{ documentId: string; index: number; name: string }>;
 }
 
 export interface CaseFileView {
   status: CaseFileStatus;
   progress: { done: number; total: number; failed: number };
+  /** Documents that could not be read in full, with how many parts failed. */
+  unread: Array<{ name: string; parts: number }>;
   content: CaseFileContent | null;
   /** Documents that were not read, and why. */
   skipped: Array<{ name: string; reason: string }>;
@@ -165,12 +169,19 @@ async function save(
     WHERE matter_case_files.user_id = EXCLUDED.user_id`;
 }
 
+function unreadOf(progress: Progress | null): Array<{ name: string; parts: number }> {
+  const byName = new Map<string, number>();
+  for (const w of progress?.failedWindows ?? []) byName.set(w.name, (byName.get(w.name) ?? 0) + 1);
+  return Array.from(byName, ([name, parts]) => ({ name, parts }));
+}
+
 function toView(row: Record<string, any>): CaseFileView {
   const progress = (row.progress ?? null) as Progress | null;
   const data = (row.data ?? null) as { content?: CaseFileContent; skipped?: Array<{ name: string; reason: string }>; details?: DerivedDetails } | null;
   return {
     status: row.status as CaseFileStatus,
     progress: { done: progress?.done ?? 0, total: progress?.total ?? 0, failed: progress?.failed ?? 0 },
+    unread: unreadOf(progress),
     content: data?.content ?? null,
     skipped: data?.skipped ?? [],
     details: data?.details ?? null,
@@ -232,15 +243,16 @@ const running = new Set<string>();
 export async function advanceCaseFile(
   userId: string,
   matterId: string,
-  options: { restart?: boolean; budgetMs?: number } = {},
+  options: { restart?: boolean; retryFailed?: boolean; budgetMs?: number } = {},
 ): Promise<CaseFileView> {
   const existing = await readRow(userId, matterId);
-  if (existing && existing.status === "ready" && !options.restart) return toView(existing);
+  const retrying = Boolean(options.retryFailed && (existing?.progress as Progress | null)?.failedWindows?.length);
+  if (existing && existing.status === "ready" && !options.restart && !retrying) return toView(existing);
   // A build is already working on this matter (from here or from the background job): report it, never start a second one.
   if (running.has(matterId)) {
     return existing
       ? toView(existing)
-      : { status: "building", progress: { done: 0, total: 0, failed: 0 }, content: null, skipped: [], details: null, checkpointEventId: null, error: null, updatedAt: Date.now() };
+      : { status: "building", progress: { done: 0, total: 0, failed: 0 }, unread: [], content: null, skipped: [], details: null, checkpointEventId: null, error: null, updatedAt: Date.now() };
   }
   running.add(matterId);
 
@@ -266,6 +278,15 @@ export async function advanceCaseFile(
       await save(userId, matterId, { status: "building", progress, data: { content: mergeCaseFile([]), skipped }, error: null });
     } else {
       progress = existing.progress as Progress;
+      if (retrying) {
+        // Read again only the parts the model could not answer; everything already read is kept.
+        const again = progress.failedWindows ?? [];
+        progress.queue = again.map((w) => ({ documentId: w.documentId, index: w.index }));
+        progress.done = Math.max(0, progress.done - again.length);
+        progress.failed = 0;
+        progress.failedWindows = [];
+        await save(userId, matterId, { status: "building", progress, error: null });
+      }
     }
 
     const docs = await listMatterDocuments(userId, matterId);
@@ -296,7 +317,10 @@ export async function advanceCaseFile(
         progress.done++;
         const reply = replies[i];
         if (reply) (progress.parts[next.documentId] ??= []).push(reply);
-        else progress.failed++;
+        else {
+          progress.failed++;
+          (progress.failedWindows ??= []).push({ documentId: next.documentId, index: next.index, name: nameOf(next.documentId) });
+        }
       });
       await save(userId, matterId, { status: "building", progress, error: null });
     }

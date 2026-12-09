@@ -1,6 +1,6 @@
-import test from "node:test";
+import test, { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { classifyRole, inferSides, personKey, routeDocuments, sideDirective, sidesAreClear } from "../src/services/casefile/analysis.js";
+import { classifyRole, inferSides, isCivil, nextHearing, personKey, routeDocuments, sideDirective, sidesAreClear } from "../src/services/casefile/analysis.js";
 
 const src = (documentId: string, page = 1) => ({ documentId, name: documentId, page });
 const party = (name: string, role: string, doc = "d1") => ({ name, role, source: src(doc), quote: "q" });
@@ -124,4 +124,50 @@ test("a defence advocate is not the accused, and an accuser is the complainant s
 test("with no clear pair, the matter is named after our client", () => {
   const sides = inferSides([party("Basavaraj Gowda", "client"), party("Rajanna Madar", "accuser")]);
   assert.equal(deriveDetails(sides, [], "").title, "Basavaraj Gowda");
+});
+
+describe("civil files", () => {
+  const src = { documentId: "d", name: "plaint.pdf", page: 1 };
+  const party = (name: string, role: string) => ({ name, role, source: src, quote: "x" });
+
+  it("reads plaintiff and defendant onto the two sides, and a patient as the injured party", () => {
+    assert.equal(classifyRole("Defendant No. 1"), "accused");
+    assert.equal(classifyRole("opposite party"), "accused");
+    assert.equal(classifyRole("Plaintiff"), "complainant");
+    assert.equal(classifyRole("claimant"), "complainant");
+    assert.equal(classifyRole("patient"), "victim");
+    assert.equal(classifyRole("advocate for the defendant"), "authority");
+  });
+
+  it("knows a civil file from a criminal one", () => {
+    assert.equal(isCivil([party("A", "plaintiff"), party("B", "defendant")]), true);
+    assert.equal(isCivil([party("A", "complainant"), party("B", "accused")]), false);
+    assert.equal(isCivil([party("A", "plaintiff"), party("B", "accused")]), false);
+    assert.equal(isCivil([]), false);
+  });
+
+  it("speaks of the defendant or plaintiff in the standing instruction", () => {
+    assert.match(sideDirective("accused", "B", true), /DEFENDANT/);
+    assert.match(sideDirective("victim", "A", true), /PLAINTIFF/);
+    assert.doesNotMatch(sideDirective("accused", "B", true), /guilty/);
+    assert.match(sideDirective("accused", "B"), /ACCUSED/);
+  });
+});
+
+describe("next hearing", () => {
+  const src = { documentId: "d", name: "order.pdf", page: 2 };
+  const ev = (date: string, what: string) => ({ date, what, source: src });
+
+  it("picks the earliest upcoming listing, and ignores the past and non-listings", () => {
+    const events = [
+      ev("2026-01-10", "Matter listed for hearing"),
+      ev("2026-12-20", "Cheque presented"),
+      ev("2027-02-05", "Adjourned to 5 February for arguments"),
+      ev("2027-01-15", "Next date of hearing for evidence"),
+    ];
+    const next = nextHearing(events, "2026-12-10");
+    assert.equal(next?.date, "2027-01-15");
+    assert.equal(nextHearing(events, "2027-03-01"), null);
+    assert.equal(nextHearing([], "2026-12-10"), null);
+  });
 });

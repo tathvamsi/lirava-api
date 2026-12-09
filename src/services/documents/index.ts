@@ -315,7 +315,9 @@ export async function indexDocument(input: {
               pages: extracted.pages.length,
               chunks: 0,
               unit: extracted.unit,
-              note: "No readable text was found. A scanned document needs OCR before it can be searched.",
+              note: ocrEnabled()
+                ? "No readable text was found. If this is a scanned document, the scan reader (OCR) may be unavailable or the pages too faint: try again later or upload a clearer copy."
+                : "This looks like a scan, and the scan reader (OCR) is not switched on for this server yet. Ask your administrator to turn it on, then upload it again.",
             }
           : {
               status: "ready",

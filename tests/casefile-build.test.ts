@@ -31,6 +31,7 @@ const EXTRACTION = {
 describe("building a case file from a matter's documents", () => {
   let server: Server;
   let calls = 0;
+  let failCalls = 0;
   let alice: TestUser;
   let bob: TestUser;
 
@@ -40,6 +41,12 @@ describe("building a case file from a matter's documents", () => {
       req.on("data", (chunk) => (raw += chunk));
       req.on("end", () => {
         calls++;
+        if (failCalls > 0) {
+          failCalls--;
+          res.statusCode = 500;
+          res.end("{}");
+          return;
+        }
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify(EXTRACTION) }, finish_reason: "stop" }] }));
       });
@@ -116,6 +123,24 @@ describe("building a case file from a matter's documents", () => {
     const second = await advanceCaseFile(alice.id, matter.id);
     assert.equal(second.status, "ready");
     assert.equal(second.progress.done, 1);
+    assert.equal(second.content!.parties.length, 1);
+  });
+
+  it("says which documents could not be read in full, and reads only those again", async () => {
+    const { advanceCaseFile } = await import("../src/services/casefile/index.js");
+    const { matter } = await matterWithDocument(alice, NOTICE);
+
+    failCalls = 2; // both tries (strict, then plain) for the only part fail
+    const first = await advanceCaseFile(alice.id, matter.id);
+    assert.equal(first.progress.failed, 1);
+    assert.deepEqual(first.unread, [{ name: "legal-notice.txt", parts: 1 }]);
+
+    const callsBefore = calls;
+    const second = await advanceCaseFile(alice.id, matter.id, { retryFailed: true });
+    assert.equal(second.status, "ready");
+    assert.equal(second.progress.failed, 0);
+    assert.deepEqual(second.unread, []);
+    assert.equal(calls - callsBefore, 1, "only the failed part is read again");
     assert.equal(second.content!.parties.length, 1);
   });
 

@@ -77,9 +77,10 @@ export type RoleGroup = "accused" | "victim" | "complainant" | "witness" | "auth
 const ROLE_RULES: Array<[RoleGroup, RegExp]> = [
   // "advocate for the accused" is a lawyer, not the accused.
   ["authority", /\b(?:advocate|counsel|lawyer|pleader)\b/i],
-  ["accused", /\b(accused|a\s?-?\s?\d{1,2}\b|co-?accused|suspect|arrestee|arrested|offender|drawer|detained by police|respondent[- ]accused)/i],
-  ["victim", /\b(victim|deceased|dead|injured|survivor|prosecutrix|aggrieved|detenu|detained person|corpus|illegally detained|late)\b/i],
-  ["complainant", /\b(complainant|accuser|informant|first informant|payee|petitioner[- ]complainant|de[- ]?facto complainant|lodged (?:the )?(?:fir|complaint))/i],
+  // Civil files: the party sued is on the "accused" side of the question, the party suing on the complainant side.
+  ["accused", /\b(accused|a\s?-?\s?\d{1,2}\b|co-?accused|suspect|arrestee|arrested|offender|drawer|detained by police|respondent[- ]accused|defendants?|opposite part(?:y|ies)|judgment[- ]debtor|non-?applicant)/i],
+  ["victim", /\b(victim|deceased|dead|injured|survivor|prosecutrix|aggrieved|detenu|detained person|corpus|illegally detained|late|patient)\b/i],
+  ["complainant", /\b(complainant|accuser|informant|first informant|payee|petitioner[- ]complainant|de[- ]?facto complainant|lodged (?:the )?(?:fir|complaint)|plaintiffs?|claimants?|decree[- ]holder)/i],
   ["client", /\b(our client|my client|client)\b/i],
   ["witness", /\b(witness|pw\s?-?\d*|eye-?witness|panch|doctor|neighbou?r|relative)\b/i],
   ["authority", /\b(investigating officer|\bio\b|police|sho|inspector|magistrate|judge|court|prosecutor|public prosecutor|spp|app\b|officer|constable)\b/i],
@@ -179,6 +180,13 @@ export function inferSides(parties: CaseParty[]): CaseSides {
   return sides;
 }
 
+/** True when the papers use civil terms for the parties (plaintiff, defendant, claimant, opposite party), so the side question and the standing instruction speak of a civil case. */
+export function isCivil(parties: Array<{ role: string }>): boolean {
+  const civil = /\b(plaintiffs?|defendants?|claimants?|opposite part(?:y|ies)|decree[- ]holder|judgment[- ]debtor)\b/i;
+  const criminal = /\b(accused|complainant|informant|victim|deceased|prosecution)\b/i;
+  return parties.some((p) => civil.test(p.role)) && !parties.some((p) => criminal.test(p.role));
+}
+
 /** True when the documents name both someone accused and someone on the other side, so the question to the lawyer can offer real names. */
 export function sidesAreClear(s: CaseSides): boolean {
   return s.accused.length > 0 && s.victims.length + s.complainants.length > 0;
@@ -191,8 +199,13 @@ export type OurSide = (typeof SIDES)[number];
 export const isSide = (v: unknown): v is OurSide => typeof v === "string" && (SIDES as readonly string[]).includes(v);
 
 /** The standing instruction every agent gets once the lawyer has said which side we are on. */
-export function sideDirective(side: OurSide, party: string): string {
+export function sideDirective(side: OurSide, party: string, civil = false): string {
   const who = party ? ` (${party})` : "";
+  if (civil) {
+    return side === "accused"
+      ? `OUR SIDE: We act for the DEFENDANT / opposite party${who} in a civil matter. Work as defence counsel: test the plaintiff's case and proof, limitation, jurisdiction, maintainability and pleadings, and frame the written statement, objections and cross-examination points. Never argue for the plaintiff.`
+      : `OUR SIDE: We act for the PLAINTIFF / claimant${who} in a civil matter. Work as counsel for the claimant: build the cause of action, proof, relief and limitation points, and anticipate the defendant's objections. Never argue for the defendant.`;
+  }
   if (side === "accused") {
     return `OUR SIDE: We act for the ACCUSED${who}. Work as defence counsel: test the prosecution's case, look for contradictions, delay, procedural lapses and weak evidence, and frame bail, discharge, quashing and cross-examination points for the accused. Never argue for the prosecution, and never suggest the accused is guilty.`;
   }
@@ -247,4 +260,24 @@ export function deriveDetails(sides: CaseSides, kinds: string[], courtText: stri
 /** The opposite party is whoever is on the other side from the client we act for. */
 export function oppositeOf(sides: CaseSides, side: OurSide): string {
   return (side === "accused" ? [...sides.victims, ...sides.complainants] : sides.accused).map((p) => p.name).slice(0, 3).join(", ");
+}
+
+// ---------------- Next hearing ----------------
+
+export interface NextHearing {
+  date: string;
+  what: string;
+  source: SourceRef;
+}
+
+/**
+ * The next hearing the papers name: the earliest dated event that is today or later and reads like a listing (hearing,
+ * listed, adjourned, posted, next date, appear before the court). `today` is an ISO date, passed in so this stays testable.
+ */
+export function nextHearing(events: Array<{ date: string; what: string; source: SourceRef }>, today: string): NextHearing | null {
+  const listing = /\b(?:hearing|listed|list(?:ing)? on|adjourn\w*|posted|next date|appear(?:ance)?|arguments|evidence|cross[- ]?examination|return(?:able)?|report|compliance|mention)\b/i;
+  const upcoming = events
+    .filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.date >= today && listing.test(e.what))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return upcoming[0] ? { date: upcoming[0].date, what: upcoming[0].what, source: upcoming[0].source } : null;
 }

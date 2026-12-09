@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert";
 import app from "../src/index.js";
+import { PRIVACY_NOTICE_VERSION } from "../src/services/auth/consent.js";
 
 test("Auth Flow: register, login, me, and logout via soli-backend", async () => {
   const testEmail = `test_${Date.now()}@example.com`;
@@ -15,6 +16,8 @@ test("Auth Flow: register, login, me, and logout via soli-backend", async () => 
       name: testName,
       email: testEmail,
       password: testPassword,
+      privacyAccepted: true,
+      consentVersion: PRIVACY_NOTICE_VERSION,
     }),
   });
 
@@ -32,6 +35,8 @@ test("Auth Flow: register, login, me, and logout via soli-backend", async () => 
       name: testName,
       email: testEmail,
       password: testPassword,
+      privacyAccepted: true,
+      consentVersion: PRIVACY_NOTICE_VERSION,
     }),
   });
   assert.strictEqual(dupRes.status, 409, "Duplicate registration should return 409");
