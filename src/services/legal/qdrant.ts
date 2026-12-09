@@ -109,6 +109,8 @@ export async function ensureLegalCorpusCollection(): Promise<void> {
         size: 1024,
         distance: "Cosine",
       },
+      // Compressed vectors kept in memory make search faster; the full vectors stay on disk for re-scoring.
+      quantization_config: { scalar: { type: "int8", quantile: 0.99, always_ram: true } },
     });
   }
 

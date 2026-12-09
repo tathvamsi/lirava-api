@@ -14,7 +14,7 @@
  * instruction to the translator.
  */
 import { getLlmClient } from "../agent/client.js";
-import { activeProvider, llmModel } from "../agent/providers.js";
+import { activeProvider, lightLlmModel } from "../agent/providers.js";
 
 export interface Translation {
   /** The English text. */
@@ -126,7 +126,7 @@ export async function translateToEnglish(text: string, opts: { signal?: AbortSig
   try {
     const completion = await getLlmClient().chat.completions.create(
       {
-        model: llmModel(),
+        model: lightLlmModel(),
         messages: [
           { role: "system", content: SYSTEM },
           { role: "user", content: source },

@@ -7,7 +7,7 @@
  * message, so no database change is needed.
  */
 import { getLlmClient } from "./client.js";
-import { llmModel } from "./providers.js";
+import { lightLlmModel } from "./providers.js";
 import type { ChatTurn } from "./context-budget.js";
 
 /** Marker the user's reply starts with when it answers a card (the app writes it, see the front end's clarify.ts). */
@@ -112,7 +112,7 @@ export async function decideClarify(input: {
   try {
     const response = await getLlmClient().chat.completions.create(
       {
-        model: llmModel(),
+        model: lightLlmModel(),
         messages: [
           { role: "system", content: DECIDE_PROMPT },
           { role: "user", content: `${context ? `${context}\n\n` : ""}The user's new message:\n${userText}` },

@@ -113,6 +113,15 @@ async function loadPages(userId: string, documentId: string): Promise<PageText[]
 }
 
 async function askWindow(documentName: string, windowText: string): Promise<RawWindow | null> {
+  const t0 = Date.now();
+  try {
+    return await askWindowOnce(documentName, windowText);
+  } finally {
+    console.log(`[Timing] case file window of ${documentName}: ${Date.now() - t0}ms (${windowText.length} chars)`);
+  }
+}
+
+async function askWindowOnce(documentName: string, windowText: string): Promise<RawWindow | null> {
   const client = getLlmClient();
   const messages = [
     { role: "system" as const, content: EXTRACTION_SYSTEM },

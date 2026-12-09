@@ -262,6 +262,7 @@ export async function sendMessage(
   runState.abortController = abortController;
   runState.currentStep = 1;
 
+  const sendStartedAt = Date.now();
   const generateInner = async (): Promise<{ userMessage: MessageRecord; assistantMessage?: MessageRecord }> => {
   // A message in another language is translated into English straight away, while the chat history and documents load, so the steps
   // below that work in English (routing, the retrieval gate, the searches) understand it. It is null for English text (no model call),
@@ -640,6 +641,7 @@ export async function sendMessage(
         if (text) {
           if (!hasReceivedContent) {
             hasReceivedContent = true;
+            console.log(`\x1b[34m[Timing]\x1b[0m first word ${Date.now() - llmStartTime}ms after the model was called, ${Date.now() - sendStartedAt}ms after the message arrived`);
             generatedContent += text;
             assistantText = text;
             initialMessageEmitted = true;

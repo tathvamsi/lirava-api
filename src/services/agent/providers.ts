@@ -222,3 +222,5 @@ export function activeProvider(): Provider {
 
 /** The model name to put in a chat request. */
 export const llmModel = () => activeProvider().model;
+/** A smaller, faster model for short helper calls (clarifying questions, summaries, translation). Falls back to the main model when LIGHT_LLM_MODEL is not set. */
+export const lightLlmModel = () => process.env.LIGHT_LLM_MODEL || llmModel();

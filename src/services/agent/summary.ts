@@ -6,7 +6,7 @@
  * saved with the chat and put back in front of the model on every later message. This runs after an answer has
  * been sent, so the user never waits for it, and if it fails the chat simply carries on without it.
  */
-import { llmModel } from "./providers.js";
+import { lightLlmModel } from "./providers.js";
 import { MODEL_UNAVAILABLE_MESSAGE, OFFLINE_NOTICE } from "../legal/notice.js";
 import { getChatSummary, historyAfter, setChatSummary } from "../chats/store.js";
 import { getLlmClient } from "./client.js";
@@ -74,7 +74,7 @@ export async function maybeSummarizeChat(conversationId: string, userId: string)
     const openai = getLlmClient();
     const res = await openai.chat.completions.create(
       {
-        model: llmModel(),
+        model: lightLlmModel(),
         messages: [
           { role: "system", content: SUMMARY_SYSTEM_PROMPT },
           { role: "user", content: `CURRENT SUMMARY:\n${summary || "(none yet)"}\n\nNEW MESSAGES TO ADD:\n${transcript}\n\nWrite the updated summary.` },
