@@ -21,8 +21,8 @@ function failure(c: { json: (body: unknown, status?: any) => Response }, err: un
 }
 
 // Brute-force and signup-spam protection (per client address).
-authRoutes.use("/login", rateLimit("login", 30, 15 * 60 * 1000));
-authRoutes.use("/register", rateLimit("register", 10, 60 * 60 * 1000));
+authRoutes.use("/login", rateLimit("login", Number(process.env.LOGIN_RATE_LIMIT || 30), 15 * 60 * 1000));
+authRoutes.use("/register", rateLimit("register", Number(process.env.REGISTER_RATE_LIMIT || 10), 60 * 60 * 1000));
 // A signed-in session could otherwise be used to guess the current password.
 authRoutes.use("/password", rateLimit("password", 10, 15 * 60 * 1000));
 
