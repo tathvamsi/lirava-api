@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { matterOwned } from "../services/data/pg.js";
-import { getDocumentText, listMatterDocuments, setDocumentKind } from "../services/documents/index.js";
+import { getDocumentText, listMatterDocuments, rereadDocument, setDocumentKind } from "../services/documents/index.js";
+import { queueNewPapers } from "../services/casefile/index.js";
+import { caseFileJobRunning, startCaseFileJob } from "../services/casefile/background.js";
 import { DOC_KIND_LABEL, isDocKind } from "../services/documents/classify.js";
 import { requireAuth, type AuthEnv } from "../middleware/auth.js";
 
@@ -42,5 +44,23 @@ documentsRoutes.patch("/:id", async (c) => {
   } catch (err) {
     console.error("[documents] set kind failed:", err);
     return c.json({ error: "Could not save the document type." }, 500);
+  }
+});
+
+/** Reads a document that came back empty (a scan while the scan reader was down, or a failed file) again. A good reading is left alone. */
+documentsRoutes.post("/:id/reread", async (c) => {
+  const userId = c.get("user").id;
+  try {
+    const result = await rereadDocument(userId, c.req.param("id"));
+    if (!result) return c.json({ error: "Document not found" }, 404);
+    // Once it reads, the case file takes it in, and the case tree and arguments follow.
+    if (result.status === "ready" && result.matterId && result.note !== "Already read.") {
+      if (!caseFileJobRunning(result.matterId)) await queueNewPapers(userId, result.matterId).catch(() => false);
+      startCaseFileJob(userId, result.matterId);
+    }
+    return c.json({ status: result.status, note: result.note ?? null });
+  } catch (err) {
+    console.error("[documents] reread failed:", err);
+    return c.json({ error: "Could not read the document again." }, 500);
   }
 });

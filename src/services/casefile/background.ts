@@ -19,6 +19,11 @@ export function startCaseFileJob(userId: string, matterId: string, options: { re
         for (let round = 0; round < MAX_ROUNDS && view.status === "building"; round++) view = await advanceCaseFile(userId, matterId);
       };
       await drain();
+      // A part the model failed on (a slow reply, a hiccup) is tried again, twice at most, so a pilot user is not left with gaps by chance.
+      for (let retry = 0; retry < 2 && view.status === "ready" && view.unread.length > 0; retry++) {
+        view = await advanceCaseFile(userId, matterId, { retryFailed: true });
+        await drain();
+      }
       // Papers added while this was reading are read next, so the case never stays behind what was uploaded.
       for (let more = 0; more < 5 && view.status === "ready" && (await queueNewPapers(userId, matterId)); more++) {
         view = await advanceCaseFile(userId, matterId);

@@ -220,6 +220,12 @@ export async function fillMatterDetails(id: string, userId: string, found: { tit
     WHERE id = ${id} AND user_id = ${userId}`;
 }
 
+/** Renames a matter only if it still has the title the papers gave it (a name the lawyer typed is never overwritten). */
+export async function renameMatterIfTitle(id: string, userId: string, from: string, to: string): Promise<void> {
+  const sql = await pgData();
+  await sql`UPDATE app_matters SET title = ${to.slice(0, 200)}, updated_at = ${Date.now()} WHERE id = ${id} AND user_id = ${userId} AND title = ${from}`;
+}
+
 /**
  * Deletes a matter with its timeline, case file, papers and every chat under it. Notes and automations that pointed at it
  * are kept and simply detached.

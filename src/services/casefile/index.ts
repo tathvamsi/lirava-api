@@ -135,7 +135,7 @@ async function askWindowOnce(documentName: string, windowText: string): Promise<
           model: llmModel(),
           messages,
           temperature: 0,
-          max_tokens: 900,
+          max_tokens: Number(process.env.CASEFILE_MAX_TOKENS || 2400), // a full window of a long paper needs more than 900: a cut-off reply is unreadable JSON and the part is lost
           ...(strict ? { response_format: { type: "json_object" as const } } : {}),
         },
         { timeout: CALL_TIMEOUT_MS },
@@ -200,9 +200,38 @@ function toView(row: Record<string, any>): CaseFileView {
   };
 }
 
-export async function getCaseFile(userId: string, matterId: string): Promise<CaseFileView | null> {
+/**
+ * The case file as the record shows it. What the client told their own lawyer (a document typed "client instructions") is the
+ * client's version and privileged, so it is kept OUT of this content: nothing downstream can state it as established fact.
+ * Pass `includePrivileged` to get everything, as the case tree does in order to file it in its own section.
+ */
+export async function getCaseFile(userId: string, matterId: string, options: { includePrivileged?: boolean } = {}): Promise<CaseFileView | null> {
   const row = await readRow(userId, matterId);
-  return row ? toView(row) : null;
+  if (!row) return null;
+  const view = toView(row);
+  if (view.content && !options.includePrivileged) view.content = splitPrivileged(view.content, await privilegedDocumentIds(userId, matterId)).record;
+  return view;
+}
+
+/** The documents the lawyer's client gave as instructions. */
+export async function privilegedDocumentIds(userId: string, matterId: string): Promise<Set<string>> {
+  const docs = await listMatterDocuments(userId, matterId);
+  return new Set(docs.filter((d) => d.kind === "client_instruction").map((d) => d.id));
+}
+
+/** Separates what comes from privileged documents from what comes from the record. */
+export function splitPrivileged(content: CaseFileContent, ids: Set<string>): { record: CaseFileContent; privileged: Pick<CaseFileContent, "parties" | "chronology" | "facts" | "claims"> } {
+  if (!ids.size) return { record: content, privileged: { parties: [], chronology: [], facts: [], claims: [] } };
+  const isPriv = (x: { source: { documentId: string } }) => ids.has(x.source?.documentId);
+  const part = <T extends { source: { documentId: string } }>(list: T[]) => ({ keep: list.filter((x) => !isPriv(x)), priv: list.filter(isPriv) });
+  const parties = part(content.parties);
+  const chronology = part(content.chronology);
+  const facts = part(content.facts);
+  const claims = part(content.claims);
+  return {
+    record: { ...content, parties: parties.keep, chronology: chronology.keep, facts: facts.keep, claims: claims.keep },
+    privileged: { parties: parties.priv, chronology: chronology.priv, facts: facts.priv, claims: claims.priv },
+  };
 }
 
 // ---------------- Building ----------------

@@ -76,6 +76,10 @@ export const config = {
 
   // RAG Configuration
   customEmbeddingModel: process.env.CUSTOM_EMBEDDING_MODEL || "default",
+  /** Where the legal library's search vectors come from. Defaults to Lirava's own model server; set these to use another bge-m3 host. */
+  embeddingBaseUrl: process.env.EMBEDDING_BASE_URL || process.env.CUSTOM_LLM_BASE_URL || "http://localhost:1618/v1",
+  embeddingApiKey: process.env.EMBEDDING_API_KEY || process.env.CUSTOM_LLM_API_KEY || "",
+  embeddingModelName: process.env.EMBEDDING_MODEL || process.env.CUSTOM_EMBEDDING_MODEL || "default",
   embeddingDimensions: Number(process.env.EMBEDDING_DIMENSIONS || 1024),
   chunkSize: Number(process.env.CHUNK_SIZE || 1200),
   chunkOverlap: Number(process.env.CHUNK_OVERLAP || 200),

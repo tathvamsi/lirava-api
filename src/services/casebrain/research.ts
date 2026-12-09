@@ -12,10 +12,13 @@ import { getLlmClient } from "../agent/client.js";
 import { llmModel } from "../agent/providers.js";
 import { searchStatutes } from "../legal/qdrant.js";
 import { getSql } from "../db/postgres.js";
+import { listMatterDocuments } from "../documents/index.js";
+
+const CRIMINAL_DOC_KINDS = new Set(["fir", "charge_sheet", "statement_161", "statement_164", "panchnama", "remand", "bail_application", "medical", "forensic"]);
 import { ensureSections, listNodes, type CaseNode, type NodeLink, type NodeRelation } from "./index.js";
 
 const RELATIONS: NodeRelation[] = ["supports", "contradicts", "cites"];
-const CANDIDATE_KINDS = new Set(["fact", "event", "evidence", "party", "law", "note"]);
+const CANDIDATE_KINDS = new Set(["fact", "event", "evidence", "party", "law"]); // never "note": the client's privileged account must not be linked as evidence
 const MAX_ARGUMENTS = 12;
 const MAX_CANDIDATES = 150;
 const MAX_LINKS_PER_ARGUMENT = 6;
@@ -131,25 +134,64 @@ export async function addLinks(userId: string, matterId: string, node: CaseNode,
   node.links = [...node.links, ...fresh];
 }
 
+/** Describes one library hit for the model: what it is and what it says. */
+function describeLaw(p: Record<string, any>): string {
+  const act = String(p.act ?? "");
+  const head = /precedent/i.test(act) ? String(p.title ?? "") : `${act}, ${p.section ?? p.section_num ?? ""}: ${p.title ?? ""}`;
+  return `${head}. ${String(p.ratio ?? p.statutoryText ?? "").slice(0, 160)}`;
+}
+
+/** Which of the candidate provisions and cases actually bear on the argument. Any failure means none, never a guess. */
+export async function pickRelevantLaw(arg: CaseNode, candidates: Array<{ payload?: unknown }>): Promise<number[]> {
+  if (!candidates.length) return [];
+  const prompt = [
+    "A lawyer in India is building this argument. Below are provisions and cases found by a similarity search. Many will only sound similar.",
+    "Choose only those that DIRECTLY bear on the argument in the kind of proceeding it is made in. If none does, choose none. At most two.",
+    "",
+    `ARGUMENT: ${arg.title}. ${arg.body}`.slice(0, 600),
+    "",
+    "CANDIDATES:",
+    ...candidates.map((c, i) => `${i + 1}. ${describeLaw((c.payload ?? {}) as Record<string, any>)}`),
+    "",
+    'Reply with JSON only: {"relevant":[<numbers>]}',
+  ].join("\n");
+  try {
+    const raw = await askModel(prompt, 200);
+    const data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    return (Array.isArray(data?.relevant) ? data.relevant : []).filter((n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= candidates.length).slice(0, 2);
+  } catch {
+    return [];
+  }
+}
+
 /** Looks up the law an argument rests on in the legal library and adds each provision once, as "to review". */
-export async function researchLaw(userId: string, matterId: string, arg: CaseNode, lawSection: string | null, all: CaseNode[]): Promise<number> {
+export async function researchLaw(userId: string, matterId: string, arg: CaseNode, lawSection: string | null, all: CaseNode[], criminal = false): Promise<number> {
   const sql = getSql();
   if (!sql || !lawSection) return 0;
   let results: Awaited<ReturnType<typeof searchStatutes>> = [];
   try {
-    results = await searchStatutes(arg.title, 3, undefined, "provision");
+    results = await searchStatutes(`${arg.title}. ${arg.body}`.slice(0, 400), 8);
   } catch {
     return 0; // the library is not reachable: the argument is simply left without law
   }
   let added = 0;
   const now = Date.now();
-  for (const r of results.filter((x) => x.score >= 0.45).slice(0, 2)) {
+  // Repealed codes (the old CrPC, IPC and Evidence Act) are not offered: the case is argued under the BNSS, BNS and BSA.
+  const REPEALED = /Code of Criminal Procedure, 1973|Indian Penal Code|Indian Evidence Act/i;
+  // In a criminal matter the civil and cheque-bounce Acts only sound similar; they are not offered.
+  const CIVIL_ONLY = /Civil Procedure|Negotiable Instruments|Specific Relief|Contract Act|Limitation Act|Transfer of Property/i;
+  const candidates = results.filter((x) => x.score >= 0.5 && !REPEALED.test(String((x.payload as any)?.act ?? "")) && !(criminal && CIVIL_ONLY.test(String((x.payload as any)?.act ?? "")))).slice(0, 6);
+  // A similar-sounding section is not a relevant one (a cheque-bounce defence turned up under a murder argument), so the model
+  // is asked to keep only the candidates that directly bear on the argument, and none is a fine answer.
+  const keep = await pickRelevantLaw(arg, candidates);
+  for (const r of candidates.filter((_, i) => keep.includes(i + 1)).slice(0, 2)) {
     const p = (r.payload ?? {}) as Record<string, any>;
-    const act = String(p.act ?? p.act_code ?? "").trim();
-    const section = String(p.section_num ?? p.section ?? "").trim();
+    const act = String(p.act ?? "").trim();
+    const section = String(p.section ?? p.section_num ?? "").trim();
     const title = String(p.title ?? "").trim();
-    if (!act || !section) continue;
-    const label = `${act}, section ${section}${title ? `: ${title}` : ""}`;
+    const isCase = /precedent/i.test(act) || p.category === "judicial_precedent";
+    if (!act || !(isCase ? title : section)) continue;
+    const label = isCase ? title : `${act}, ${section}${title ? `: ${title}` : ""}`;
     const key = `research:law:${crypto.createHash("sha1").update(`${act}|${section}`).digest("hex").slice(0, 16)}`;
     const existing = all.find((n) => n.kind === "law" && n.title === label);
     let lawId = existing?.id;
@@ -199,7 +241,9 @@ export async function researchArguments(userId: string, matterId: string, option
 
   nodes = await listNodes(userId, matterId);
   const lawSection = nodes.find((n) => n.kind === "section" && n.title === "Law and authorities")?.id ?? null;
-  for (const arg of targets) result.law += await researchLaw(userId, matterId, arg, lawSection, nodes);
+  const docs = await listMatterDocuments(userId, matterId).catch(() => []);
+  const criminal = docs.some((d) => CRIMINAL_DOC_KINDS.has(d.kind ?? "other")) && !docs.some((d) => /cheque|negotiable/i.test(d.name));
+  for (const arg of targets) result.law += await researchLaw(userId, matterId, arg, lawSection, nodes, criminal);
 
   nodes = await listNodes(userId, matterId);
   result.unsupported = targets.filter((t) => !isBacked(nodes.find((n) => n.id === t.id) ?? t, nodes)).length;

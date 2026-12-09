@@ -92,17 +92,17 @@ export async function embedText(text: string, kind: EmbeddingKind = "query"): Pr
     return fallback;
   }
 
-  const endpoint = `${config.customLlmBaseUrl.replace(/\/+$/, "")}/embeddings`;
+  const endpoint = `${config.embeddingBaseUrl.replace(/\/+$/, "")}/embeddings`;
 
   try {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${config.customLlmApiKey}`,
+        Authorization: `Bearer ${config.embeddingApiKey}`,
       },
       body: JSON.stringify({
-        model: config.customEmbeddingModel,
+        model: config.embeddingModelName,
         input: normalized,
       }),
       signal: AbortSignal.timeout(config.upstreamTimeoutMs),
@@ -127,17 +127,21 @@ export async function embedText(text: string, kind: EmbeddingKind = "query"): Pr
 
     return vector;
   } catch (err: any) {
-    // Graceful offline fallback
-    const fallbackVec = generateDeterministicVector(normalized, dim);
-    embeddingCache.set(cacheKey, fallbackVec);
-    return fallbackVec;
+    // A made-up vector would match random law and look like a real answer, so a search with no embedding server finds nothing
+    // (the search then reports that the library could not be reached) rather than returning wrong sections.
+    if (process.env.NODE_ENV === "test") {
+      const fallbackVec = generateDeterministicVector(normalized, dim);
+      embeddingCache.set(cacheKey, fallbackVec);
+      return fallbackVec;
+    }
+    throw new Error(`The embedding server could not be reached (${err?.message ?? err}).`);
   }
 }
 
 /** Many texts in few requests. Order of the results matches the input. */
 export async function embedMany(texts: string[], kind: EmbeddingKind = "passage", batchSize = 16): Promise<number[][]> {
   const dim = config.embeddingDimensions || 1024;
-  const endpoint = `${config.customLlmBaseUrl.replace(/\/+$/, "")}/embeddings`;
+  const endpoint = `${config.embeddingBaseUrl.replace(/\/+$/, "")}/embeddings`;
   const out: number[][] = [];
 
   for (let i = 0; i < texts.length; i += batchSize) {
@@ -152,9 +156,9 @@ export async function embedMany(texts: string[], kind: EmbeddingKind = "passage"
 
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.customLlmApiKey}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.embeddingApiKey}` },
         body: JSON.stringify({
-          model: config.customEmbeddingModel,
+          model: config.embeddingModelName,
           input: batch,
         }),
         signal: AbortSignal.timeout(Math.max(config.upstreamTimeoutMs, 30_000)),
@@ -164,11 +168,10 @@ export async function embedMany(texts: string[], kind: EmbeddingKind = "passage"
       const sorted = [...(json.data || [])].sort((a, b) => a.index - b.index);
       if (sorted.length !== batch.length) throw new Error("The embedding server returned the wrong number of vectors.");
       for (const item of sorted) out.push(item.embedding);
-    } catch {
-      // Fallback per batch item
-      for (const item of batch) {
-        out.push(generateDeterministicVector(item, dim));
-      }
+    } catch (err) {
+      // Never write made-up vectors into the library: stop and say why.
+      if (process.env.NODE_ENV !== "test") throw new Error(`The embedding server could not be reached (${(err as Error)?.message ?? err}).`);
+      for (const item of batch) out.push(generateDeterministicVector(item, dim));
     }
   }
   return out;

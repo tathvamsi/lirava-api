@@ -8,7 +8,9 @@ import { cleanName } from "../casefile/analysis.js";
 import crypto from "node:crypto";
 import { getSql } from "../db/postgres.js";
 import { withSchemaLock } from "../db/schema-lock.js";
-import { getCaseFile } from "../casefile/index.js";
+import { getCaseFile, splitPrivileged, privilegedDocumentIds } from "../casefile/index.js";
+import { listMatterDocuments } from "../documents/index.js";
+import { DOC_KIND_LABEL, isDocKind } from "../documents/classify.js";
 import { buildOnboardingNodes, type OnboardingMatter } from "./onboarding.js";
 
 export const NODE_KINDS = ["section", "party", "fact", "event", "issue", "law", "argument", "allegation", "evidence", "question", "note"] as const;
@@ -116,6 +118,7 @@ const SECTIONS: Array<[string, string]> = [
   ["arguments", "Arguments"],
   ["evidence", "Evidence and documents"],
   ["questions", "Open questions"],
+  ["client", "Client's account (privileged)"],
 ];
 
 export async function listNodes(userId: string, matterId: string): Promise<CaseNode[]> {
@@ -296,11 +299,38 @@ export async function deleteMatterNodes(userId: string, matterId: string): Promi
  * Imports what the case file read from the papers (parties, dated events, facts, claims) as proposed nodes, each keeping its
  * quote and page. Items already imported are skipped, so it can be run again after more papers are read.
  */
+/** Lower-case words only, so spellings that differ in case or punctuation count as the same. */
+const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
+const wordsOf = (s: string) => new Set(squash(s).split(" ").filter((w) => w.length > 2));
+/** How much two short texts overlap, 0 to 1 (of the smaller one's words). */
+function overlap(a: string, b: string): number {
+  const x = wordsOf(a);
+  const y = wordsOf(b);
+  if (!x.size || !y.size) return 0;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared / Math.min(x.size, y.size);
+}
+/** Bare identifiers ("Crime number 214/2025") say nothing a lawyer needs to read as a fact. */
+const isIdentifierFact = (t: string) => t.length < 70 && /^(?:the\s+)?(?:fir|crime|case|cc|sc|criminal)\b[^.]{0,40}\b(?:no\.?|number)\b[^.]{0,30}\d/i.test(t.trim());
+/** Papers that record what a court, doctor or lab found, not what someone alleges. A "claim" read out of them is not an allegation. */
+const NOT_ALLEGING = new Set(["order", "remand", "judgment", "medical", "forensic", "panchnama"]);
+
+/** Keeps the first of items that say the same thing, so the same person or point is not listed three times. */
+function dedupe<T>(list: T[], text: (x: T) => string, same: (a: string, b: string) => boolean): T[] {
+  const out: T[] = [];
+  for (const x of list) if (!out.some((y) => same(text(x), text(y)))) out.push(x);
+  return out;
+}
+
 export async function importCaseFile(userId: string, matterId: string): Promise<{ added: number }> {
-  const view = await getCaseFile(userId, matterId);
+  const view = await getCaseFile(userId, matterId, { includePrivileged: true });
   await ensureSections(userId, matterId);
-  const content = view?.content;
-  if (!content) return { added: 0 };
+  if (!view?.content) return { added: 0 };
+  // What the client told their lawyer is kept apart from the record: it goes in its own section as notes, never as facts.
+  const { record: content, privileged } = splitPrivileged(view.content, await privilegedDocumentIds(userId, matterId));
+  const matterDocs = await listMatterDocuments(userId, matterId);
+  const kindOf = new Map(matterDocs.map((d) => [d.id, d.kind ?? "other"]));
   const sql = await pg();
   const sections = new Map<string, string>();
   for (const n of await listNodes(userId, matterId)) if (n.kind === "section") sections.set(n.title, n.id);
@@ -308,11 +338,22 @@ export async function importCaseFile(userId: string, matterId: string): Promise<
   await sql`DELETE FROM case_nodes WHERE matter_id = ${matterId} AND user_id = ${userId} AND origin = 'document' AND status = 'proposed'`;
   const hash = (s: string) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 16);
   type Src = { documentId: string; name: string; page: number };
+  // The same person named twice ("Shivu" and "Shivu alias Shivakumar") is one person: keep the fuller name.
+  const people = dedupe(
+    [...content.parties, ...privileged.parties].filter((p) => cleanName(p.name) && !/^(?:his|her|their|my|our|the|a|an)\s/i.test(cleanName(p.name))).sort((a, b) => cleanName(b.name).length - cleanName(a.name).length),
+    (p) => squash(cleanName(p.name)),
+    (a, b) => a === b || b.startsWith(`${a} `) || b.includes(` ${a} `) || a.startsWith(`${b} `),
+  );
   const items: Array<{ section: string; kind: NodeKind; title: string; body: string; date: string | null; src: Src; quote: string }> = [
-    ...content.parties.filter((p) => cleanName(p.name)).map((p) => ({ section: "Parties", kind: "party" as const, title: cleanName(p.name), body: p.role, date: null, src: p.source, quote: p.quote })),
-    ...content.chronology.map((e) => ({ section: "Chronology", kind: "event" as const, title: e.what, body: "", date: e.date, src: e.source, quote: e.quote })),
-    ...content.facts.map((f) => ({ section: "Facts", kind: "fact" as const, title: f.text, body: "", date: null, src: f.source, quote: f.quote })),
-    ...content.claims.map((f) => ({ section: "Allegations", kind: "allegation" as const, title: f.text, body: "Alleged in the papers.", date: null, src: f.source, quote: f.quote })),
+    ...people.map((p) => ({ section: "Parties", kind: "party" as const, title: cleanName(p.name), body: p.role, date: null, src: p.source, quote: p.quote })),
+    ...dedupe(content.chronology, (e) => `${e.date} ${e.what}`, (a, b) => a.slice(0, 10) === b.slice(0, 10) && overlap(a.slice(11), b.slice(11)) >= 0.6).map((e) => ({ section: "Chronology", kind: "event" as const, title: e.what, body: "", date: e.date, src: e.source, quote: e.quote })),
+    ...dedupe(content.facts.filter((f) => !isIdentifierFact(f.text)), (f) => f.text, (a, b) => overlap(a, b) >= 0.8).map((f) => ({ section: "Facts", kind: "fact" as const, title: f.text, body: "", date: null, src: f.source, quote: f.quote })),
+    ...dedupe(content.claims.filter((c) => !NOT_ALLEGING.has(kindOf.get(c.source.documentId) ?? "other")), (c) => c.text, (a, b) => overlap(a, b) >= 0.8).map((f) => ({ section: "Allegations", kind: "allegation" as const, title: f.text, body: "Alleged in the papers.", date: null, src: f.source, quote: f.quote })),
+    // Each paper of the record is itself evidence on the case. What the client gave as instructions is not listed here.
+    ...matterDocs
+      .filter((d) => d.status === "ready" && !d.duplicateOf && d.kind !== "client_instruction")
+      .map((d) => ({ section: "Evidence and documents", kind: "evidence" as const, title: `${isDocKind(d.kind) && d.kind !== "other" ? `${DOC_KIND_LABEL[d.kind]}: ` : ""}${d.name}`, body: "", date: null, src: { documentId: d.id, name: d.name, page: 1 } as Src, quote: "" })),
+    ...dedupe([...privileged.facts, ...privileged.claims, ...privileged.chronology.map((e) => ({ text: `${e.date}: ${e.what}`, source: e.source, quote: e.quote }))], (f) => f.text, (a, b) => overlap(a, b) >= 0.8).map((f) => ({ section: "Client's account (privileged)", kind: "note" as const, title: f.text, body: "What the client told us. Not established fact. Do not state it in a court paper unless you instruct.", date: null, src: f.source, quote: f.quote })),
   ];
   let added = 0;
   const now = Date.now();

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import {
   createMatter,
   fillMatterDetails,
+  renameMatterIfTitle,
   UNNAMED_MATTER,
   deleteMatter,
   MATTER_STATUSES,
@@ -176,6 +177,17 @@ mattersRoutes.put("/:id/side", async (c) => {
   if (party) await fillMatterDetails(matter.id, userId, { client: party }).catch(() => undefined);
   const before = await getMatterSide(userId, matter.id);
   const saved = await setMatterSide(userId, matter.id, body.side, party);
+  // A case name the papers produced ("Manjunath Gowda v. Shivu") is rewritten around our client once we know who that is. A name the lawyer typed is left alone.
+  if (party) {
+    const view = await getCaseFile(userId, matter.id);
+    // Only the first name on the other side goes in a case name ("Prakash Hegde v. Meera Iyer"), not everyone listed.
+    const opposite = (view?.content ? oppositeOf(inferSides(view.content.parties), body.side) : "").split(", ")[0] ?? "";
+    const derived = view?.details?.title;
+    if (derived && matter.title === derived && opposite) {
+      const title = body.side === "accused" ? `${opposite} v. ${party}` : `${party} v. ${opposite}`;
+      await renameMatterIfTitle(matter.id, userId, matter.title, title).catch(() => undefined);
+    }
+  }
   // With the side known, arguments for it are drafted from the case in the background (and any drafted for the other side are cleared).
   void (async () => {
     if (before && before.side !== body.side) await clearDraftedArguments(userId, matter.id);

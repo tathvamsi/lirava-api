@@ -207,7 +207,7 @@ export function sideDirective(side: OurSide, party: string, civil = false): stri
       : `OUR SIDE: We act for the PLAINTIFF / claimant${who} in a civil matter. Work as counsel for the claimant: build the cause of action, proof, relief and limitation points, and anticipate the defendant's objections. Never argue for the defendant.`;
   }
   if (side === "accused") {
-    return `OUR SIDE: We act for the ACCUSED${who}. Work as defence counsel: test the prosecution's case, look for contradictions, delay, procedural lapses and weak evidence, and frame bail, discharge, quashing and cross-examination points for the accused. Never argue for the prosecution, and never suggest the accused is guilty.`;
+    return `OUR SIDE: We act for the ACCUSED${who}. Work as defence counsel: test the prosecution's case, look for contradictions, delay, procedural lapses and weak evidence, and frame bail, discharge, quashing and cross-examination points for the accused. Never argue for the prosecution, and never suggest the accused is guilty. In every draft for a court, write the prosecution's case as allegation ("it is alleged that…", "according to the prosecution…"), never as a fact the accused did; and never mention or rely on the client's confidential instructions or any admission in them unless the lawyer expressly tells you to.`;
   }
   return `OUR SIDE: We act for the VICTIM / COMPLAINANT${who}. Work as counsel for the complainant side: support the prosecution's case, anticipate the defence's arguments, and frame opposition to bail, compensation and evidence points for the victim. Never argue for the accused.`;
 }

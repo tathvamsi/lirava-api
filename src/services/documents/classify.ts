@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 
 export const DOC_KINDS = [
+  "client_instruction",
   "fir",
   "charge_sheet",
   "statement_164",
@@ -28,6 +29,7 @@ export const DOC_KINDS = [
 export type DocKind = (typeof DOC_KINDS)[number];
 
 export const DOC_KIND_LABEL: Record<DocKind, string> = {
+  client_instruction: "Client's instructions (privileged)",
   fir: "FIR",
   charge_sheet: "Charge sheet",
   statement_164: "Statement before a Magistrate (s.164 CrPC / s.183 BNSS)",
@@ -65,6 +67,13 @@ interface Rule {
 }
 
 const rules: Rule[] = [
+  {
+    // What the client told their own lawyer: privileged, and the client's version rather than the record.
+    kind: "client_instruction",
+    name: /privileged|client[\s_-]*(?:instruction|sheet|account|brief|version)|instruction[\s_-]*sheet/i,
+    strong: /privileged\s+(?:and\s+confidential|communication|&)|attorney[\s-]client|lawyer[\s-]client|advocate[\s-]client|instructions?\s+(?:given\s+)?by\s+(?:the\s+)?client/i,
+    text: [/\bprivileged\b/i, /client(?:'s|’s)?\s+(?:instruction|account|version|own\s+account)/i, /\binstruction\s+sheet\b/i, /not\s+(?:to\s+be\s+)?(?:shown|disclosed|filed)\s+(?:to|in|before)/i],
+  },
   {
     kind: "fir",
     name: /\bf\.?i\.?r\b|first[\s_-]*information/i,

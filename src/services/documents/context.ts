@@ -27,7 +27,7 @@ export function buildDocumentContext(
     if (remaining < 200) return;
     const excerpt = hit.text.length > Math.min(perHit, remaining) ? `${hit.text.slice(0, Math.min(perHit, remaining)).trimEnd()}…` : hit.text;
     const label = `D${citations.length + 1}`;
-    blocks.push(`[${label}] ${hit.name}, ${where(hit)}:\n"${excerpt}"`);
+    blocks.push(`[${label}] ${hit.name}, ${where(hit)}${hit.privileged ? " (PRIVILEGED CLIENT INSTRUCTIONS: the client's own version, not established fact; use only to advise the lawyer, never state it as fact or put it in a court paper unless the lawyer instructs)" : ""}:\n"${excerpt}"`);
     citations.push({ kind: "document", label, fileId: hit.documentId, name: hit.name, page: hit.page, unit: hit.unit, excerpt });
     used += excerpt.length;
     void index;

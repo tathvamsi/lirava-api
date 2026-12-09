@@ -34,6 +34,8 @@ export interface DocumentHit {
   unit: "page" | "section";
   text: string;
   rank: number;
+  /** True for what the client told their own lawyer: privileged and not established fact. */
+  privileged?: boolean;
 }
 
 const MAX_PAGES = 600;
@@ -347,6 +349,36 @@ export async function indexDocument(input: {
   return result;
 }
 
+/**
+ * Reads a document again from the file as it was uploaded. For a scan that came back empty because the scan reader (OCR) was
+ * busy or down, or a file that failed. The earlier empty record is replaced; the caller then lets the case file take it in.
+ * Only a document that is not already readable is read again, so a good reading is never thrown away.
+ */
+export async function rereadDocument(userId: string, documentId: string): Promise<(IndexResult & { matterId: string | null }) | null> {
+  const sql = await pg();
+  const rows = await sql`SELECT id, name, mime, status, conversation_id, matter_id FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId} LIMIT 1`;
+  const doc = rows[0];
+  if (!doc) return null;
+  if (doc.status === "ready") return { status: "ready", pages: 0, chunks: 0, unit: "page", note: "Already read.", matterId: (doc.matter_id as string | null) ?? null };
+  const { getFileForUser } = await import("../files/index.js");
+  const file = await getFileForUser(documentId, userId);
+  if (!file) return null;
+  await sql.begin(async (tx) => {
+    await tx`DELETE FROM document_chunks WHERE document_id = ${documentId} AND user_id = ${userId}`;
+    await tx`DELETE FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId}`;
+  });
+  const result = await indexDocument({
+    userId,
+    fileId: documentId,
+    name: doc.name as string,
+    mime: doc.mime as string,
+    buffer: file.data,
+    conversationId: (doc.conversation_id as string | null) ?? null,
+    matterId: (doc.matter_id as string | null) ?? null,
+  });
+  return { ...result, matterId: (doc.matter_id as string | null) ?? null };
+}
+
 /** Ties documents to the chat (and matter) they are used in, so later questions can find them. */
 export async function linkDocuments(userId: string, fileIds: string[], conversationId: string, matterId: string | null): Promise<void> {
   if (!fileIds.length) return;
@@ -443,11 +475,12 @@ export async function searchDocuments(userId: string, scope: SearchScope, questi
     unit: (r.unit as "page" | "section") ?? "page",
     text: r.text as string,
     rank: Number(r.rank ?? 0),
+    privileged: r.doc_kind === "client_instruction",
   });
 
   if (terms.length) {
     const rows = await sql`
-      SELECT c.document_id, d.name, d.unit, c.page, c.text, ts_rank_cd(c.tsv, q.query) AS rank
+      SELECT c.document_id, d.name, d.unit, d.doc_kind, c.page, c.text, ts_rank_cd(c.tsv, q.query) AS rank
       FROM document_chunks c
       JOIN matter_documents d ON d.id = c.document_id
       CROSS JOIN (SELECT to_tsquery('english', ${terms.join(" | ")}) AS query) q
@@ -461,7 +494,7 @@ export async function searchDocuments(userId: string, scope: SearchScope, questi
 
   // The question shares no words with the documents (for example "summarise this"): start from the opening of each.
   const rows = await sql`
-    SELECT DISTINCT ON (c.document_id) c.document_id, d.name, d.unit, c.page, c.text, 0 AS rank
+    SELECT DISTINCT ON (c.document_id) c.document_id, d.name, d.unit, d.doc_kind, c.page, c.text, 0 AS rank
     FROM document_chunks c
     JOIN matter_documents d ON d.id = c.document_id
     WHERE c.user_id = ${userId} AND d.user_id = ${userId}

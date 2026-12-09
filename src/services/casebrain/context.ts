@@ -36,7 +36,10 @@ type Picked = { node: CaseNode; title: string; section?: string; line: string };
 export function buildKnowledgeTreeSources(question: string, nodes: CaseNode[], maxChars = 2200): { text: string; citations: CaseCitation[] } {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const query = new Set(words(question));
-  const confirmed = nodes.filter((node) => node.kind !== "section" && node.status === "confirmed");
+  // What the client told their lawyer is privileged and is the client's version, not established fact: it never goes in with the facts.
+  const privateSection = new Set(nodes.filter((n) => n.kind === "section" && n.title.startsWith("Client's account")).map((n) => n.id));
+  const confirmed = nodes.filter((node) => node.kind !== "section" && node.status === "confirmed" && !(node.parentId && privateSection.has(node.parentId)));
+  const clientSays = nodes.filter((n) => n.kind !== "section" && n.parentId && privateSection.has(n.parentId)).slice(0, 12);
 
   const score = (node: CaseNode) => {
     const section = node.parentId ? byId.get(node.parentId)?.title ?? "" : "";
@@ -65,13 +68,17 @@ export function buildKnowledgeTreeSources(question: string, nodes: CaseNode[], m
     length += line.length + 1;
   }
 
-  if (!picked.length) return { text: "", citations: [] };
+  const privateBlock = clientSays.length
+    ? `\n\nTHE CLIENT'S PRIVILEGED ACCOUNT (what the client told their own lawyer: the client's version, NOT established fact, and confidential). Use it only to advise the lawyer in private. Never state any of it as fact, and never put it, or any admission in it, into a draft for a court or the other side unless the lawyer expressly instructs you to. If asked to, remind the lawyer that it is privileged and unproven. Do not cite it with a label.\n${clientSays.map((n) => `- ${n.title}`).join("\n")}`
+    : "";
+  if (!picked.length) return { text: privateBlock.trim(), citations: [] };
 
   const text =
     `CASE KNOWLEDGE TREE — confirmed lawyer-approved case details:\n${picked.map((p) => p.line).join("\n")}\n\n` +
     `Use these facts when they answer the question, and cite the label in square brackets, for example [T1], after each statement that depends on an entry. ` +
     `Cite only labels listed above. An entry marked "not recorded" is unknown: say it is not recorded, and never present it as a name or a fact. ` +
-    `Do not treat these entries as legal authority, and do not contradict or invent beyond them.`;
+    `Do not treat these entries as legal authority, and do not contradict or invent beyond them.` +
+    privateBlock;
 
   const citations: CaseCitation[] = picked.map(({ node, title, section }, index) => ({
     kind: "case",

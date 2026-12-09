@@ -59,3 +59,12 @@ test("the same words give the same fingerprint, whatever the case, spacing or pu
 test("a very short document has no fingerprint, so it is never called a duplicate", () => {
   assert.equal(contentFingerprint(["Received. Signed."]), null);
 });
+
+import { describe as describeClient, it as itClient } from "node:test";
+describeClient("privileged client instructions", () => {
+  itClient("recognises the client's own instruction sheet, and keeps an ordinary note about fees as 'other'", () => {
+    assert.equal(classifyDocument("11-Client-instruction-sheet-PRIVILEGED.docx", "").kind, "client_instruction");
+    assert.equal(classifyDocument("scan.pdf", "PRIVILEGED AND CONFIDENTIAL\nInstructions given by the client to counsel.\nMy account of what happened").kind, "client_instruction");
+    assert.equal(classifyDocument("client-note.txt", "Meeting note about fees and the next steps for the file.").kind, "other");
+  });
+});
