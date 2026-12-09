@@ -18,7 +18,7 @@ import { addLinks, askModel, researchArguments, researchLaw, type ResearchResult
 
 const SUPPORT_KINDS = new Set(["fact", "event", "evidence", "party"]);
 const MAX_DRAFTS = 6;
-const MAX_ITEMS = 90;
+const MAX_ITEMS = 150;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 /** Lower-case words only, so "Delay in the FIR." and "delay in the fir" count as the same argument. */

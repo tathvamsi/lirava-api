@@ -31,8 +31,10 @@ export function startCaseFileJob(userId: string, matterId: string, options: { re
           return { added: 0 };
         });
         if (added) console.log(`[casefile] ${added} item(s) added to the case tree of ${matterId}`);
-        // Then arguments for our side are drafted from the case, and the research agent backs them up, so the lawyer finds the case already worked.
-        const found = await draftAndResearch(userId, matterId).catch((err) => {
+        // Then arguments for our side are drafted from the case and the research agent backs them up. This runs after every read, so new papers
+        // bring new evidence, arguments and law. Every argument is looked at again (not only unbacked ones), because the re-read replaces the
+        // untouched items and their links, and because new papers may back or cut against arguments that were already there.
+        const found = await draftAndResearch(userId, matterId, { all: true }).catch((err) => {
           console.warn("[casefile] research agent failed:", (err as Error).message);
           return null;
         });

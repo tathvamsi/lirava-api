@@ -17,7 +17,7 @@ import { ensureSections, listNodes, type CaseNode, type NodeLink, type NodeRelat
 const RELATIONS: NodeRelation[] = ["supports", "contradicts", "cites"];
 const CANDIDATE_KINDS = new Set(["fact", "event", "evidence", "party", "law", "note"]);
 const MAX_ARGUMENTS = 12;
-const MAX_CANDIDATES = 80;
+const MAX_CANDIDATES = 150;
 const MAX_LINKS_PER_ARGUMENT = 6;
 const CALL_TIMEOUT_MS = 45_000;
 
