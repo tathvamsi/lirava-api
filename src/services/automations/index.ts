@@ -16,7 +16,7 @@ export const MAX_PROMPT_CHARS = 4000;
 export const RUN_HISTORY = 20;
 /** A run that has been "running" this long was cut off (for example by a restart). */
 export const STALE_RUN_MS = 15 * 60 * 1000;
-const DEFAULT_VAKIL = "soli_master";
+const DEFAULT_VAKIL = "lirava_master";
 const TICK_MS = 30_000;
 const DUE_BATCH = 5;
 

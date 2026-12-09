@@ -60,10 +60,10 @@ describe("building a case file from a matter's documents", () => {
     const { linkDocuments } = await import("../src/services/documents/index.js");
     const matter = await createMatter({ userId: user.id, title: `Casefile ${Date.now()}` });
     if (text !== null) {
-      const chat = await createConversation("soli_master", "Case chat", user.id, `conv_cf_${Date.now()}_${Math.random()}`, matter.id);
+      const chat = await createConversation("lirava_master", "Case chat", user.id, `conv_cf_${Date.now()}_${Math.random()}`, matter.id);
       const form = new FormData();
       form.append("file", new File([text], "legal-notice.txt", { type: "text/plain" }));
-      const res = await app.request("/api/vakils/soli_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
+      const res = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
       assert.equal(res.status, 200);
       const fileId = (await res.json()).files[0].id as string;
       await linkDocuments(user.id, [fileId], chat.id, matter.id);

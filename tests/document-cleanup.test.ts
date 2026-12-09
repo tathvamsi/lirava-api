@@ -24,15 +24,15 @@ describe("deleting a chat removes its own documents in one go and keeps the case
   });
 
   async function addFile(user: TestUser, name: string, text: string): Promise<string> {
-    const res = await app.request("/api/vakils/soli_master/files", upload(user, name, text));
+    const res = await app.request("/api/vakils/lirava_master/files", upload(user, name, text));
     assert.equal(res.status, 200);
     return (await res.json()).files[0].id as string;
   }
 
   it("deletes every chat-only file with the chat and leaves a matter's file and other people's files", async () => {
     const matter = await createMatter({ userId: alice.id, title: "Cleanup matter" });
-    const chat = await createConversation("soli_master", "Cleanup", alice.id, `conv_cleanup_${Date.now()}`);
-    const matterChat = await createConversation("soli_master", "Cleanup matter chat", alice.id, `conv_cleanup_m_${Date.now()}`, matter.id);
+    const chat = await createConversation("lirava_master", "Cleanup", alice.id, `conv_cleanup_${Date.now()}`);
+    const matterChat = await createConversation("lirava_master", "Cleanup matter chat", alice.id, `conv_cleanup_m_${Date.now()}`, matter.id);
 
     const own = [await addFile(alice, "a.txt", "first note about bail"), await addFile(alice, "b.txt", "second note about remand"), await addFile(alice, "c.txt", "third note about summons")];
     await linkDocuments(alice.id, own, chat.id, null);

@@ -85,7 +85,7 @@ async function runStep(step: Step, userId: string, conversationId: string, refs:
   let answer = "";
   let error: string | undefined;
   try {
-    const r = await patient(step.id, () => sendMessage("soli_master", step.ask, userId, conversationId, undefined, undefined, { background: false }));
+    const r = await patient(step.id, () => sendMessage("lirava_master", step.ask, userId, conversationId, undefined, undefined, { background: false }));
     answer = r.assistantMessage?.text ?? "";
   } catch (e) {
     error = String((e as Error)?.message ?? e);
@@ -127,13 +127,13 @@ async function runScenario(s: Scenario, userId: string) {
 
   const matter = await patient("matter", () => createMatter({ userId, title: s.matter.title, client: s.matter.client, court: s.matter.court, nextDate: s.matter.nextDate, notes: s.matter.notes }));
   const conversationId = `conv_sim_${s.id}_${Date.now()}`;
-  const chat = await patient("chat", () => createConversation("soli_master", s.title.slice(0, 60), userId, conversationId, matter.id));
+  const chat = await patient("chat", () => createConversation("lirava_master", s.title.slice(0, 60), userId, conversationId, matter.id));
 
   const fileIds: string[] = [];
   for (const d of s.documents) {
     const form = new FormData();
     form.append("file", new File([d.text], d.name, { type: "text/plain" }));
-    const res = await app.request("/api/vakils/soli_master/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    const res = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
     if (res.status !== 200) throw new Error(`upload of ${d.name} failed with ${res.status}`);
     fileIds.push((await res.json()).files[0].id as string);
   }

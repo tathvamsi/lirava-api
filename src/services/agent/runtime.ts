@@ -390,7 +390,7 @@ export async function sendMessage(
 
     // 0. Master Orchestrator task analysis & sub-agent routing
     const isMasterOrGeneral =
-      vakilId === "soli_master" ||
+      vakilId === "lirava_master" ||
       vakilId.includes("master") ||
       vakilId.includes("soli") ||
       (!vakilId.includes("vakil") && !vakilId.includes("nyaya") && !vakilId.includes("pramaan") && !vakilId.includes("docket"));

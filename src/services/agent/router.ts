@@ -30,7 +30,7 @@ export const SUB_AGENTS: Record<SubAgentId, { name: string; role: string; focus:
     focus: "Statutory limitation calculations, cause list coordination, hearing preparation briefs & filing compliance",
   },
   soli: {
-    name: "Soli Master",
+    name: "Lirava Master",
     role: "Chamber Lead Counsel & Multi-Disciplinary Director",
     focus: "Integrated litigation strategy, multi-specialty legal synthesis & chamber advisory",
   },

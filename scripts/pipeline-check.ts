@@ -12,7 +12,7 @@ import { defaultProvider } from "../src/services/agent/providers.js";
 import { PgLibraryStore } from "../src/services/library/pg-store.js";
 import { verifyAnswer } from "../src/services/library/verify.js";
 
-const VAKIL = "soli_master";
+const VAKIL = "lirava_master";
 const QUESTIONS: Array<{ q: string; expect: string }> = [
   { q: "Which section of the BNSS deals with anticipatory bail, and which CrPC section did it replace?", expect: "BNSS 482, replacing CrPC 438" },
   { q: "What is the punishment for murder under the Bharatiya Nyaya Sanhita, and which IPC section was it?", expect: "BNS 103 (death or life imprisonment, and fine), replacing IPC 302" },

@@ -42,7 +42,7 @@ test("saved documents and matters are listed per user, and need an owner", async
 test("the built-in Vakils are present, shared, and listed first", async () => {
   const { listVakils, getVakilForUser, deleteVakil } = await import("../src/services/repo/index.js");
   const vakils = await listVakils(`someone_${RUN}`);
-  assert.deepEqual(vakils.slice(0, 5).map((d) => d.id), ["soli_master", "nyaya", "vakil", "pramaan", "docket"]);
+  assert.deepEqual(vakils.slice(0, 5).map((d) => d.id), ["lirava_master", "nyaya", "vakil", "pramaan", "docket"]);
   assert.ok(await getVakilForUser("vakil", `someone_${RUN}`), "shared agents are visible to everyone");
   assert.equal(await deleteVakil("vakil", `someone_${RUN}`), false, "and cannot be deleted by a user");
 });

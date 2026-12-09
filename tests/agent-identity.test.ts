@@ -8,7 +8,7 @@ import { createTestUser } from "./helpers.js";
 describe("vakil identifiers", () => {
   it("accepts a non-empty string and rejects everything else", () => {
     assert.equal(parseVakilId("vakil_123"), "vakil_123");
-    assert.equal(parseVakilId("  soli_master "), "soli_master");
+    assert.equal(parseVakilId("  lirava_master "), "lirava_master");
     assert.equal(parseVakilId(undefined), null);
     assert.equal(parseVakilId(" "), null);
     assert.equal(parseVakilId(123), null);

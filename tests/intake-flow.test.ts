@@ -59,9 +59,9 @@ describe("drafting a bail petition", () => {
     const { createMatter } = await import("../src/services/repo/index.js");
     const { createConversation } = await import("../src/services/chats/store.js");
     const matter = await createMatter({ userId: user.id, title: "State v. Ramesh Kumar" });
-    const conv = await createConversation("soli_master", "Bail", user.id, `conv_intake_${Date.now()}`, matter.id);
+    const conv = await createConversation("lirava_master", "Bail", user.id, `conv_intake_${Date.now()}`, matter.id);
     const send = async (text: string) => {
-      const res = await app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "soli_master", text, conversationId: conv.id }) });
+      const res = await app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "lirava_master", text, conversationId: conv.id }) });
       assert.equal(res.status, 200);
       return (await res.json()).assistantMessage.text as string;
     };
@@ -98,9 +98,9 @@ describe("drafting a bail petition", () => {
     const { createMatter } = await import("../src/services/repo/index.js");
     const { createConversation } = await import("../src/services/chats/store.js");
     const matter = await createMatter({ userId: user.id, title: "State v. Suresh" });
-    const conv = await createConversation("soli_master", "Bail 2", user.id, `conv_intake2_${Date.now()}`, matter.id);
+    const conv = await createConversation("lirava_master", "Bail 2", user.id, `conv_intake2_${Date.now()}`, matter.id);
     const send = async (text: string) => {
-      const res = await app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "soli_master", text, conversationId: conv.id }) });
+      const res = await app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "lirava_master", text, conversationId: conv.id }) });
       return (await res.json()).assistantMessage.text as string;
     };
     const a = await send("Draft the bail petition.");

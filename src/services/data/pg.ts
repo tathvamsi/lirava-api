@@ -95,7 +95,7 @@ CREATE INDEX IF NOT EXISTS app_files_user_idx ON app_files (user_id);
 
 /** The shared, built-in Vakils every user can chat with. They have no owner. */
 export const BUILT_IN_VAKILS = [
-  { id: "soli_master", name: "Soli Master", color: "#D4AF37", purpose: "Autonomous Legal Orchestrator & Chamber Director. Automatically evaluates tasks and coordinates specialist counsel." },
+  { id: "lirava_master", name: "Lirava Master", color: "#D4AF37", purpose: "Autonomous Legal Orchestrator & Chamber Director. Automatically evaluates tasks and coordinates specialist counsel." },
   { id: "nyaya", name: "Nyaya", color: "#2563EB", purpose: "Senior Legal Researcher & Constitutional Jurist. Precedent ratio extraction, statutory interpretation & comparative law." },
   { id: "vakil", name: "Vakil", color: "#059669", purpose: "Courtroom Drafting Counsel & Advocate. Court pleadings, bail applications, statutory notices & petitions." },
   { id: "pramaan", name: "Pramaan", color: "#D97706", purpose: "Forensic Case Scrutiny & Evidence Auditor. Contradiction matrices, Section 63 BSA compliance & timelines." },

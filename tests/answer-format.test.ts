@@ -59,11 +59,11 @@ describe("the answer format", () => {
     const app = await appPromise();
     const user = await createTestUser("answer_format");
     const conv = `conv_format_${Date.now()}`;
-    const created = await app.request("/api/conversations", post(user, { vakilId: "soli_master", id: conv }));
+    const created = await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id: conv }));
     assert.equal(created.status, 200);
 
     mock.requests.length = 0;
-    await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "What is the limitation for a cheque bounce complaint?", conversationId: conv, background: true }));
+    await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "What is the limitation for a cheque bounce complaint?", conversationId: conv, background: true }));
     await waitForAnswer(app, user, conv, 2);
 
     const system = mock.requests.at(-1)!.system;

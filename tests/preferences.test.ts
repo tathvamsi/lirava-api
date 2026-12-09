@@ -18,7 +18,7 @@ describe("pinned and archived chats are stored with the chat", () => {
   before(async () => {
     alice = await createTestUser("flags_alice");
     bob = await createTestUser("flags_bob");
-    assert.equal((await send(alice, "POST", "/api/conversations", { vakilId: "soli_master", id: conv, title: "Flags" })).status, 200);
+    assert.equal((await send(alice, "POST", "/api/conversations", { vakilId: "lirava_master", id: conv, title: "Flags" })).status, 200);
   });
   after(async () => {
     await deleteConversation(conv, alice.id).catch(() => undefined);
@@ -68,11 +68,11 @@ describe("per-user preferences (read marks, preview width)", () => {
 
   it("starts empty, saves valid values, and returns them with the snapshot", async () => {
     assert.deepEqual((await (await send(alice, "GET", "/api/preferences")).json()).preferences, {});
-    assert.equal((await send(alice, "PUT", "/api/preferences/lastRead", { value: { soli_master: 1700000000000, nyaya: 1700000000500 } })).status, 200);
+    assert.equal((await send(alice, "PUT", "/api/preferences/lastRead", { value: { lirava_master: 1700000000000, nyaya: 1700000000500 } })).status, 200);
     assert.equal((await send(alice, "PUT", "/api/preferences/artifactBoardWidth", { value: 640 })).status, 200);
 
     const prefs = (await (await send(alice, "GET", "/api/preferences")).json()).preferences;
-    assert.deepEqual(prefs.lastRead, { soli_master: 1700000000000, nyaya: 1700000000500 });
+    assert.deepEqual(prefs.lastRead, { lirava_master: 1700000000000, nyaya: 1700000000500 });
     assert.equal(prefs.artifactBoardWidth, 640);
     assert.deepEqual((await getSnapshot(alice.id)).preferences, prefs);
 

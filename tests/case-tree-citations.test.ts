@@ -28,7 +28,7 @@ async function messages(app: App, user: TestUser, convId: string) {
 }
 
 async function answerTo(app: App, user: TestUser, conv: string, text: string, expectedMessages: number) {
-  await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text, conversationId: conv, background: true }));
+  await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text, conversationId: conv, background: true }));
   const end = Date.now() + 30000;
   while (Date.now() < end) {
     const list = await messages(app, user, conv);
@@ -51,7 +51,7 @@ describe("the case tree as a source of an answer", () => {
     await app.request(nodes, post(user, { kind: "party", title: "Opposite party: Yet to know", parentId: parties.id }));
 
     const conv = `conv_treecite_${Date.now()}`;
-    const created = await app.request("/api/conversations", post(user, { vakilId: "soli_master", id: conv, matterId: matter.id }));
+    const created = await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id: conv, matterId: matter.id }));
     assert.equal(created.status, 200);
 
     // 1. The model is given labelled entries, and a placeholder is not passed on as a name.

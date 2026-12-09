@@ -41,7 +41,7 @@ async function messages(app: Awaited<ReturnType<typeof appPromise>>, user: TestU
 }
 
 async function newChat(app: Awaited<ReturnType<typeof appPromise>>, user: TestUser, id: string) {
-  const res = await app.request("/api/conversations", post(user, { vakilId: "soli_master", id }));
+  const res = await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id }));
   assert.equal(res.status, 200);
   return id;
 }
@@ -59,7 +59,7 @@ describe("answers are written in the background", () => {
     });
 
     const started = Date.now();
-    const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "What is bail?", conversationId: conv, background: true }));
+    const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "What is bail?", conversationId: conv, background: true }));
     const elapsed = Date.now() - started;
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -89,14 +89,14 @@ describe("answers are written in the background", () => {
     pdf.addPage().drawText("The applicant claims parity with the co-accused who were granted bail on 12 November.", { x: 50, y: 700, size: 12, font, maxWidth: 480 });
     const form = new FormData();
     form.append("file", new File([new Uint8Array(await pdf.save())], "order.pdf", { type: "application/pdf" }));
-    const up = await app.request("/api/vakils/soli_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
+    const up = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
     const file = (await up.json()).files[0];
     assert.equal(file.index.status, "ready");
 
     mock.requests.length = 0;
     await app.request(
       "/api/agent/message",
-      post(user, { vakilId: "soli_master", text: "What does the applicant say about parity with the co-accused?", conversationId: conv, attachments: [file], background: true }),
+      post(user, { vakilId: "lirava_master", text: "What does the applicant say about parity with the co-accused?", conversationId: conv, attachments: [file], background: true }),
     );
     const list = await waitFor(async () => {
       const m = await messages(app, user, conv);
@@ -121,7 +121,7 @@ describe("answers are written in the background", () => {
     const app = await appPromise();
     const user = await createTestUser("bg_stop");
     const conv = await newChat(app, user, `conv_bgstop_${Date.now()}`);
-    await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "SLOW answer please", conversationId: conv, background: true }));
+    await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "SLOW answer please", conversationId: conv, background: true }));
 
     // Wait until a few words have really been written, then stop. (Not a fixed pause after "running": with a remote database the
     // steps before the model call take seconds, and stopping before any word is written leaves nothing to keep.)
@@ -137,7 +137,7 @@ describe("answers are written in the background", () => {
     } finally {
       off();
     }
-    const stop = await app.request("/api/agent/abort", post(user, { vakilId: "soli_master", conversationId: conv }));
+    const stop = await app.request("/api/agent/abort", post(user, { vakilId: "lirava_master", conversationId: conv }));
     assert.equal((await stop.json()).aborted, true);
 
     const list = await waitFor(async () => {
@@ -155,11 +155,11 @@ describe("answers are written in the background", () => {
     const user = await createTestUser("bg_two");
     const a = await newChat(app, user, `conv_bga_${Date.now()}`);
     const b = await newChat(app, user, `conv_bgb_${Date.now()}`);
-    await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "SLOW first", conversationId: a, background: true }));
-    await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "SLOW second", conversationId: b, background: true }));
+    await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "SLOW first", conversationId: a, background: true }));
+    await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "SLOW second", conversationId: b, background: true }));
     await waitFor(async () => Object.keys(runningFor(user.id)).length === 2, 8000, "both runs");
 
-    await app.request("/api/agent/abort", post(user, { vakilId: "soli_master", conversationId: a }));
+    await app.request("/api/agent/abort", post(user, { vakilId: "lirava_master", conversationId: a }));
     const finished = await waitFor(async () => {
       const m = await messages(app, user, b);
       return m.length === 2 && /word39/.test(m[1].text) ? m : undefined;
@@ -173,7 +173,7 @@ describe("answers are written in the background", () => {
     const user = await createTestUser("bg_queue");
     const chats = await Promise.all([1, 2, 3].map((n) => newChat(app, user, `conv_bgq${n}_${Date.now()}`)));
     for (const [i, id] of chats.entries()) {
-      await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: `SLOW number ${i}`, conversationId: id, background: true }));
+      await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: `SLOW number ${i}`, conversationId: id, background: true }));
     }
     const phases = Object.values(runningFor(user.id));
     assert.equal(phases.filter((p) => p === "running").length, 2, "two run at once (the per-user limit)");

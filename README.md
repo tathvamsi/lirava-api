@@ -15,7 +15,7 @@ Tables are created on startup, with a PostgreSQL advisory lock so several instan
 
 If an older installation kept data in a local file (`dots.db` in `LEGACY_DATA_DIR`), that file is read **once** and its rows with a known owner are copied into PostgreSQL. It is never written to again, and a new installation never creates it.
 
-A "Vakil" is the AI advocate a user chats with (Soli Master, Nyaya, Vakil, Pramaan, Docket, or one they create).
+A "Vakil" is the AI advocate a user chats with (Lirava Master, Nyaya, Vakil, Pramaan, Docket, or one they create).
 
 ## How answers are made
 

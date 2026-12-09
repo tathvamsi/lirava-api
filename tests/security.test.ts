@@ -41,7 +41,7 @@ describe("access control on every route", () => {
       ["GET", "/api/files/x"],
       ["GET", "/api/vakils"],
       ["POST", "/api/vakils"],
-      ["POST", "/api/vakils/soli_master/files"],
+      ["POST", "/api/vakils/lirava_master/files"],
       ["GET", "/api/legal/search?q=bail"],
       ["POST", "/api/legal/answer"],
       ["POST", "/api/legal/generate-pdf"],
@@ -87,7 +87,7 @@ describe("access control on every route", () => {
     assert.ok(!bobMatters.some((m: any) => m.id === matter.id));
 
     // Bob cannot file a chat under Alice's matter.
-    const attach = await app.request("/api/conversations", post(bob, { vakilId: "soli_master", matterId: matter.id }));
+    const attach = await app.request("/api/conversations", post(bob, { vakilId: "lirava_master", matterId: matter.id }));
     assert.equal(attach.status, 404);
   });
 
@@ -95,12 +95,12 @@ describe("access control on every route", () => {
     const paragraph = "The petitioner submits that the impugned order is contrary to the settled position of law. ";
     const content = `# Grounds\n\n${Array.from({ length: 120 }, (_, i) => `${i + 1}. ${paragraph}`).join("\n")}\n\n- first point\n- second point\n\n**Prayer**\nIt is prayed that this Hon'ble Court may be pleased to allow the petition.`;
 
-    const first = await app.request("/api/artifacts", post(alice, { title: "Bail application", content, vakilId: "soli_master" }));
+    const first = await app.request("/api/artifacts", post(alice, { title: "Bail application", content, vakilId: "lirava_master" }));
     assert.equal(first.status, 200);
     const artifact = (await first.json()).artifact;
     assert.equal(artifact.content, content, "content is stored in full");
 
-    const again = await app.request("/api/artifacts", post(alice, { title: "Bail application", content, vakilId: "soli_master" }));
+    const again = await app.request("/api/artifacts", post(alice, { title: "Bail application", content, vakilId: "lirava_master" }));
     assert.equal((await again.json()).artifact.id, artifact.id, "saving the same document twice does not create a duplicate");
 
     for (const request of [
@@ -130,11 +130,11 @@ describe("access control on every route", () => {
 
   it("exports text with line breaks and typographic marks, and tells the user when PDF can't show Hindi", async () => {
     const tricky = "Line one\nLine two with “curly quotes”, an em dash — and ₹5,00,000.\n\nSecond paragraph.";
-    const saved = await app.request("/api/artifacts", post(alice, { title: "Notice", content: tricky, vakilId: "soli_master" }));
+    const saved = await app.request("/api/artifacts", post(alice, { title: "Notice", content: tricky, vakilId: "lirava_master" }));
     const art = (await saved.json()).artifact;
     assert.equal((await app.request(`/api/artifacts/${art.id}/export?format=pdf`, { headers: alice.headers })).status, 200);
 
-    const hindi = await app.request("/api/artifacts", post(alice, { title: "हिंदी नोटिस", content: "यह एक सूचना है।", vakilId: "soli_master" }));
+    const hindi = await app.request("/api/artifacts", post(alice, { title: "हिंदी नोटिस", content: "यह एक सूचना है।", vakilId: "lirava_master" }));
     assert.equal(hindi.status, 200, "a document the PDF engine can't draw is still saved");
     const hindiArt = (await hindi.json()).artifact;
     const pdf = await app.request(`/api/artifacts/${hindiArt.id}/export?format=pdf`, { headers: alice.headers });
@@ -145,14 +145,14 @@ describe("access control on every route", () => {
 
   it("accepts only real, supported uploads and serves files only to their owner", async () => {
     // Rejected: wrong type, disguised content, empty
-    assert.equal((await app.request("/api/vakils/soli_master/files", upload(alice, "page.html", "<script>alert(1)</script>", "text/html"))).status, 415);
-    assert.equal((await app.request("/api/vakils/soli_master/files", upload(alice, "image.svg", "<svg onload=alert(1)/>", "image/svg+xml"))).status, 415);
-    assert.equal((await app.request("/api/vakils/soli_master/files", upload(alice, "run.exe", "MZ", "application/x-msdownload"))).status, 415);
-    assert.equal((await app.request("/api/vakils/soli_master/files", upload(alice, "fake.pdf", "this is not a pdf", "application/pdf"))).status, 415);
-    assert.equal((await app.request("/api/vakils/soli_master/files", upload(alice, "empty.txt", "", "text/plain"))).status, 415);
+    assert.equal((await app.request("/api/vakils/lirava_master/files", upload(alice, "page.html", "<script>alert(1)</script>", "text/html"))).status, 415);
+    assert.equal((await app.request("/api/vakils/lirava_master/files", upload(alice, "image.svg", "<svg onload=alert(1)/>", "image/svg+xml"))).status, 415);
+    assert.equal((await app.request("/api/vakils/lirava_master/files", upload(alice, "run.exe", "MZ", "application/x-msdownload"))).status, 415);
+    assert.equal((await app.request("/api/vakils/lirava_master/files", upload(alice, "fake.pdf", "this is not a pdf", "application/pdf"))).status, 415);
+    assert.equal((await app.request("/api/vakils/lirava_master/files", upload(alice, "empty.txt", "", "text/plain"))).status, 415);
 
     // Accepted
-    const ok = await app.request("/api/vakils/soli_master/files", upload(alice, "order.pdf", PDF_BYTES, "application/pdf"));
+    const ok = await app.request("/api/vakils/lirava_master/files", upload(alice, "order.pdf", PDF_BYTES, "application/pdf"));
     assert.equal(ok.status, 200);
     const file = (await ok.json()).files[0];
     assert.equal(file.mime, "application/pdf");
@@ -173,8 +173,8 @@ describe("access control on every route", () => {
 
     assert.equal((await app.request(`/api/vakils/${vakil.id}`, { headers: bob.headers })).status, 404);
     assert.equal((await app.request(`/api/vakils/${vakil.id}`, { method: "DELETE", headers: bob.headers })).status, 404);
-    assert.equal((await app.request("/api/vakils/soli_master", { method: "DELETE", headers: alice.headers })).status, 404, "built-in agents are protected");
-    assert.equal((await app.request("/api/vakils/soli_master", { headers: bob.headers })).status, 200, "built-in agents are shared");
+    assert.equal((await app.request("/api/vakils/lirava_master", { method: "DELETE", headers: alice.headers })).status, 404, "built-in agents are protected");
+    assert.equal((await app.request("/api/vakils/lirava_master", { headers: bob.headers })).status, 200, "built-in agents are shared");
     // Bob cannot attach files to Alice's agent
     assert.equal((await app.request(`/api/vakils/${vakil.id}/files`, upload(bob, "order.pdf", PDF_BYTES, "application/pdf"))).status, 404);
 

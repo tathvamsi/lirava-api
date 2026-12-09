@@ -35,4 +35,19 @@ export async function migrateVakilNaming(sql: postgres.Sql): Promise<void> {
   if (await tableExists("chat_messages")) {
     await sql`UPDATE chat_messages SET role = 'vakil' WHERE role = 'dot'`;
   }
+
+  // The built-in orchestrator used to be "soli_master" (Soli Master). Move everything stored under that id to "lirava_master".
+  if (await tableExists("app_vakils")) {
+    await sql`DELETE FROM app_vakils WHERE id = 'soli_master' AND EXISTS (SELECT 1 FROM app_vakils WHERE id = 'lirava_master')`;
+    await sql`UPDATE app_vakils SET id = 'lirava_master', name = 'Lirava Master' WHERE id = 'soli_master'`;
+    await sql`UPDATE app_vakils SET name = 'Lirava Master' WHERE id = 'lirava_master' AND name = 'Soli Master'`;
+  }
+  for (const table of ["chat_conversations", "chat_messages", "app_artifacts", "app_files"]) {
+    if ((await tableExists(table)) && (await columnExists(table, "vakil_id"))) {
+      await sql.unsafe(`UPDATE ${table} SET vakil_id = 'lirava_master' WHERE vakil_id = 'soli_master'`);
+    }
+  }
+  if (await tableExists("automations") && (await columnExists("automations", "vakil_id"))) {
+    await sql`UPDATE automations SET vakil_id = 'lirava_master' WHERE vakil_id = 'soli_master'`;
+  }
 }

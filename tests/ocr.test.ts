@@ -60,7 +60,7 @@ describe("reading scanned documents with OCR", () => {
     const app = (await import("../src/index.js")).default;
     const form = new FormData();
     form.append("file", new File([new Uint8Array(data)], name, { type }));
-    const res = await app.request("/api/vakils/soli_master/files", { method: "POST", headers: { Authorization: alice.headers.Authorization }, body: form });
+    const res = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: alice.headers.Authorization }, body: form });
     assert.equal(res.status, 200);
     return (await res.json()).files[0].index as { status: string; pages: number; chunks: number; note?: string };
   }

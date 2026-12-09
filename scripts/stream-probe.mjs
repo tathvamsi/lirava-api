@@ -66,10 +66,10 @@ await sleep(1500);
 const results = [];
 for (let n = 1; n <= trials; n++) {
   const conv = `conv_probe_${stamp}_${n}`;
-  await json("/api/conversations", { method: "POST", body: JSON.stringify({ vakilId: "soli_master", id: conv, title: `probe ${n}` }) }, token);
+  await json("/api/conversations", { method: "POST", body: JSON.stringify({ vakilId: "lirava_master", id: conv, title: `probe ${n}` }) }, token);
   const t0 = Date.now();
   const mark = events.length;
-  const sent = await json("/api/agent/message", { method: "POST", body: JSON.stringify({ vakilId: "soli_master", conversationId: conv, text: "In one sentence, which BNSS section covers anticipatory bail?", background: true }) }, token);
+  const sent = await json("/api/agent/message", { method: "POST", body: JSON.stringify({ vakilId: "lirava_master", conversationId: conv, text: "In one sentence, which BNSS section covers anticipatory bail?", background: true }) }, token);
   const postMs = Date.now() - t0;
   // Wait for the answer to be saved (read the database through the API), up to 90 seconds.
   let savedMs = null;

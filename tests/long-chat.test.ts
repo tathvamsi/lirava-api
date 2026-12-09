@@ -25,14 +25,14 @@ const words = (n: number, w = "bail") => Array.from({ length: n }, () => w).join
 const promptTokens = (messages: Array<{ content: string }>) => messages.reduce((n, m) => n + estimateTokens(m.content) + 8, 4);
 
 async function newChat(app: Awaited<ReturnType<typeof appPromise>>, user: TestUser, id: string) {
-  const res = await app.request("/api/conversations", post(user, { vakilId: "soli_master", id }));
+  const res = await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id }));
   assert.equal(res.status, 200);
   return id;
 }
 
 /** Sends a message and waits for the answer (the route returns it when it is not a background run). */
 async function ask(app: Awaited<ReturnType<typeof appPromise>>, user: TestUser, conversationId: string, text: string) {
-  const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text, conversationId }));
+  const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text, conversationId }));
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.ok(body.assistantMessage, "an answer came back");

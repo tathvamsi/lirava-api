@@ -121,7 +121,7 @@ describe("a question in another language, end to end", () => {
     const app = await import("../src/index.js").then((m) => m.default);
     const user = await createTestUser("translate_e2e");
     const conv = `conv_translate_${Date.now()}`;
-    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "soli_master", id: conv }))).status, 200);
+    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id: conv }))).status, 200);
 
     const events: Array<{ type: string; data?: { messageId?: string; language?: string; english?: string } }> = [];
     const off = onEvent((e) => {
@@ -129,7 +129,7 @@ describe("a question in another language, end to end", () => {
     });
     mock.requests.length = 0;
     try {
-      const sent = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: KANNADA_LOAN, conversationId: conv, background: true }));
+      const sent = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: KANNADA_LOAN, conversationId: conv, background: true }));
       assert.equal(sent.status, 200);
       const end = Date.now() + 90000;
       for (;;) {

@@ -46,7 +46,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
   });
 
   const newChat = async (user: TestUser, matterId?: string) => {
-    const conv = await createConversation("soli_master", "Docs", user.id, `conv_docs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, matterId);
+    const conv = await createConversation("lirava_master", "Docs", user.id, `conv_docs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, matterId);
     chats.push([conv.id, user.id]);
     return conv;
   };
@@ -59,7 +59,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
     ]);
 
   it("reads a PDF page by page and reports a scanned (blank) page honestly", async () => {
-    const res = await app.request("/api/vakils/soli_master/files", upload(alice, "order.pdf", await orderPdf(), "application/pdf"));
+    const res = await app.request("/api/vakils/lirava_master/files", upload(alice, "order.pdf", await orderPdf(), "application/pdf"));
     assert.equal(res.status, 200);
     const file = (await res.json()).files[0];
     fileIds.push(file.id);
@@ -67,7 +67,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
     assert.equal(file.index.pages, 3);
     assert.ok(file.index.chunks >= 2);
 
-    const scanned = await app.request("/api/vakils/soli_master/files", upload(alice, "scan.pdf", await makePdf(["", ""]), "application/pdf"));
+    const scanned = await app.request("/api/vakils/lirava_master/files", upload(alice, "scan.pdf", await makePdf(["", ""]), "application/pdf"));
     const scan = (await scanned.json()).files[0];
     assert.equal(scan.index.status, "no_text");
     assert.match(scan.index.note, /OCR/);
@@ -75,7 +75,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
 
   it("finds the right page for a question, and only in the chat the document belongs to", async () => {
     const chat = await newChat(alice);
-    const upRes = await app.request("/api/vakils/soli_master/files", upload(alice, "order2.pdf", await orderPdf(), "application/pdf"));
+    const upRes = await app.request("/api/vakils/lirava_master/files", upload(alice, "order2.pdf", await orderPdf(), "application/pdf"));
     const file = (await upRes.json()).files[0];
     await linkDocuments(alice.id, [file.id], chat.id, null);
 
@@ -98,7 +98,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
     const matter = await createMatter({ userId: alice.id, title: "Rajesh v. State" });
     const first = await newChat(alice, matter.id);
     const second = await newChat(alice, matter.id);
-    const upRes = await app.request("/api/vakils/soli_master/files", upload(alice, "matter-order.pdf", await orderPdf(), "application/pdf"));
+    const upRes = await app.request("/api/vakils/lirava_master/files", upload(alice, "matter-order.pdf", await orderPdf(), "application/pdf"));
     const file = (await upRes.json()).files[0];
     await linkDocuments(alice.id, [file.id], first.id, matter.id);
 
@@ -126,7 +126,7 @@ describe("matter documents: indexing, page-level search and privacy", () => {
 
   it("falls back to the opening of each document when the question shares no words with it", async () => {
     const chat = await newChat(alice);
-    const upRes = await app.request("/api/vakils/soli_master/files", upload(alice, "summary.pdf", await orderPdf(), "application/pdf"));
+    const upRes = await app.request("/api/vakils/lirava_master/files", upload(alice, "summary.pdf", await orderPdf(), "application/pdf"));
     await linkDocuments(alice.id, [(await upRes.json()).files[0].id], chat.id, null);
     const hits = await searchDocuments(alice.id, { conversationId: chat.id }, "summarise this please");
     assert.equal(hits.length, 1);
@@ -150,8 +150,8 @@ describe("matter documents: indexing, page-level search and privacy", () => {
     const matter = await createMatter({ userId: alice.id, title: "Keep my documents" });
     const matterChat = await newChat(alice, matter.id);
     const plainChat = await newChat(alice);
-    const a = (await (await app.request("/api/vakils/soli_master/files", upload(alice, "keep.pdf", await orderPdf(), "application/pdf"))).json()).files[0];
-    const b = (await (await app.request("/api/vakils/soli_master/files", upload(alice, "drop.pdf", await orderPdf(), "application/pdf"))).json()).files[0];
+    const a = (await (await app.request("/api/vakils/lirava_master/files", upload(alice, "keep.pdf", await orderPdf(), "application/pdf"))).json()).files[0];
+    const b = (await (await app.request("/api/vakils/lirava_master/files", upload(alice, "drop.pdf", await orderPdf(), "application/pdf"))).json()).files[0];
     await linkDocuments(alice.id, [a.id], matterChat.id, matter.id);
     await linkDocuments(alice.id, [b.id], plainChat.id, null);
 

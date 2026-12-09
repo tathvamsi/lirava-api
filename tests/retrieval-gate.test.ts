@@ -122,9 +122,9 @@ describe("retrieval gate in a real chat", () => {
     const app = await appPromise();
     const user = await createTestUser(label);
     const id = `conv_${label}_${Date.now()}`;
-    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "soli_master", id }))).status, 200);
+    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id }))).status, 200);
     mock.requests.length = 0;
-    const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text, conversationId: id }));
+    const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text, conversationId: id }));
     assert.equal(res.status, 200);
     return { body: await res.json(), request: mock.requests[0] };
   }

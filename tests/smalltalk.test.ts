@@ -61,14 +61,14 @@ describe("small talk in a chat", () => {
     const app = await appPromise();
     const user = await createTestUser(label);
     const id = `conv_${label}_${Date.now()}`;
-    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "soli_master", id }))).status, 200);
+    assert.equal((await app.request("/api/conversations", post(user, { vakilId: "lirava_master", id }))).status, 200);
     return { app, user, id };
   }
 
   it("answers 'Hello what is your name?' with her name, no source and no model call", async () => {
     const { app, user, id } = await chat("st_name");
     mock.requests.length = 0;
-    const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "Hello what is your name?", conversationId: id }));
+    const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "Hello what is your name?", conversationId: id }));
     const body = await res.json();
     assert.equal(res.status, 200);
     assert.match(body.assistantMessage.text, /I'm Lirava, an AI research assistant/);
@@ -79,7 +79,7 @@ describe("small talk in a chat", () => {
   it("answers 'what can you do?' without searching statutes or attaching a source", async () => {
     const { app, user, id } = await chat("st_cap");
     mock.requests.length = 0;
-    const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "what can you do?", conversationId: id }));
+    const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "what can you do?", conversationId: id }));
     const body = await res.json();
     assert.equal(res.status, 200);
     assert.ok(body.assistantMessage.text.length > 0);
@@ -91,7 +91,7 @@ describe("small talk in a chat", () => {
   it("a real legal question still goes to the model", async () => {
     const { app, user, id } = await chat("st_legal");
     mock.requests.length = 0;
-    const res = await app.request("/api/agent/message", post(user, { vakilId: "soli_master", text: "What is the limitation period for a Section 138 complaint?", conversationId: id }));
+    const res = await app.request("/api/agent/message", post(user, { vakilId: "lirava_master", text: "What is the limitation period for a Section 138 complaint?", conversationId: id }));
     assert.equal(res.status, 200);
     assert.equal(mock.requests.length, 1);
   });

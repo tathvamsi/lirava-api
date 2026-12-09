@@ -46,12 +46,12 @@ describe("chat storage and per-user isolation (PostgreSQL)", () => {
   });
 
   it("stores a conversation and its messages in PostgreSQL for the signed-in user", async () => {
-    const created = await app.request("/api/conversations", json(alice, { vakilId: "soli_master", title: "Alice bail research", id: aliceConv }));
+    const created = await app.request("/api/conversations", json(alice, { vakilId: "lirava_master", title: "Alice bail research", id: aliceConv }));
     assert.equal(created.status, 200);
     assert.equal((await created.json()).conversation.userId, alice.id);
 
     // "Hello" is answered without the model, so this test never depends on the LLM being up.
-    const sent = await app.request("/api/agent/message", json(alice, { vakilId: "soli_master", text: "Hello", conversationId: aliceConv }));
+    const sent = await app.request("/api/agent/message", json(alice, { vakilId: "lirava_master", text: "Hello", conversationId: aliceConv }));
     assert.equal(sent.status, 200);
 
     const fetched = await app.request(`/api/conversations/${aliceConv}`, { headers: alice.headers });
@@ -67,7 +67,7 @@ describe("chat storage and per-user isolation (PostgreSQL)", () => {
   });
 
   it("ignores a userId in the request body: the owner is always the session user", async () => {
-    const res = await app.request("/api/conversations", json(alice, { vakilId: "soli_master", id: `${aliceConv}_spoof`, userId: bob.id }));
+    const res = await app.request("/api/conversations", json(alice, { vakilId: "lirava_master", id: `${aliceConv}_spoof`, userId: bob.id }));
     assert.equal(res.status, 200);
     assert.equal((await res.json()).conversation.userId, alice.id);
     assert.equal(await getConversation(`${aliceConv}_spoof`, bob.id), null);
@@ -83,7 +83,7 @@ describe("chat storage and per-user isolation (PostgreSQL)", () => {
     // Delete
     assert.equal((await app.request(`/api/conversations/${aliceConv}`, { method: "DELETE", headers: bob.headers })).status, 404);
     // Write a message into it
-    const write = await app.request("/api/agent/message", json(bob, { vakilId: "soli_master", text: "Hello", conversationId: aliceConv }));
+    const write = await app.request("/api/agent/message", json(bob, { vakilId: "lirava_master", text: "Hello", conversationId: aliceConv }));
     assert.equal(write.status, 404);
 
     // Alice's chat is untouched.
@@ -94,7 +94,7 @@ describe("chat storage and per-user isolation (PostgreSQL)", () => {
   });
 
   it("does not let another user claim an existing conversation id", async () => {
-    const res = await app.request("/api/conversations", json(bob, { vakilId: "soli_master", id: aliceConv }));
+    const res = await app.request("/api/conversations", json(bob, { vakilId: "lirava_master", id: aliceConv }));
     assert.equal(res.status, 409);
     assert.equal((await getConversation(aliceConv, alice.id))?.userId, alice.id);
   });
@@ -125,8 +125,8 @@ describe("chat storage and per-user isolation (PostgreSQL)", () => {
 
   it("only lets the owner delete a conversation, and deleting removes its messages", async () => {
     const id = `${aliceConv}_delete`;
-    await app.request("/api/conversations", json(alice, { vakilId: "soli_master", id }));
-    await app.request("/api/agent/message", json(alice, { vakilId: "soli_master", text: "Hello", conversationId: id }));
+    await app.request("/api/conversations", json(alice, { vakilId: "lirava_master", id }));
+    await app.request("/api/agent/message", json(alice, { vakilId: "lirava_master", text: "Hello", conversationId: id }));
 
     assert.equal((await app.request(`/api/conversations/${id}`, { method: "DELETE", headers: bob.headers })).status, 404);
     assert.equal((await listMessages(id, alice.id)).length, 2);

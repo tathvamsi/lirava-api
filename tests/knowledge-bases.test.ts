@@ -95,7 +95,7 @@ describe("knowledge bases: upload, attach, search and privacy", () => {
   });
 
   const newChat = async (user: TestUser, matterId?: string) => {
-    const conv = await createConversation("soli_master", "KB", user.id, `conv_kb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, matterId);
+    const conv = await createConversation("lirava_master", "KB", user.id, `conv_kb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, matterId);
     chats.push([conv.id, user.id]);
     return conv;
   };

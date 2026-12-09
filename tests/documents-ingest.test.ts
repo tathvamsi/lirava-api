@@ -40,10 +40,10 @@ describe("uploading documents to a case", () => {
     const app = (await import("../src/index.js")).default;
     const { createConversation } = await import("../src/services/chats/store.js");
     const { linkDocuments } = await import("../src/services/documents/index.js");
-    const chat = await createConversation("soli_master", "Case chat", user.id, `conv_ing_${Date.now()}_${Math.random()}`, matterId);
+    const chat = await createConversation("lirava_master", "Case chat", user.id, `conv_ing_${Date.now()}_${Math.random()}`, matterId);
     const form = new FormData();
     form.append("file", new File([text], name, { type: "text/plain" }));
-    const res = await app.request("/api/vakils/soli_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
+    const res = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: user.headers.Authorization }, body: form });
     assert.equal(res.status, 200);
     const id = (await res.json()).files[0].id as string;
     await linkDocuments(user.id, [id], chat.id, matterId);

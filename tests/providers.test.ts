@@ -89,7 +89,7 @@ describe("choosing the AI provider", () => {
   it("refuses a provider that is not set up, or does not exist, with the reason", async () => {
     delete process.env.SARVAM_API_KEY;
     const app = (await import("../src/index.js")).default;
-    const send = (provider: string) => app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "soli_master", text: "What is bail?", provider }) });
+    const send = (provider: string) => app.request("/api/agent/message", { method: "POST", headers: user.headers, body: JSON.stringify({ vakilId: "lirava_master", text: "What is bail?", provider }) });
     const notSetUp = await send("sarvam");
     assert.equal(notSetUp.status, 400);
     const body = await notSetUp.json();
@@ -105,13 +105,13 @@ describe("choosing the AI provider", () => {
     process.env.SARVAM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
     const app = (await import("../src/index.js")).default;
     const { createConversation } = await import("../src/services/chats/store.js");
-    const conv = await createConversation("soli_master", "Provider", user.id, `conv_prov_${Date.now()}`, null);
+    const conv = await createConversation("lirava_master", "Provider", user.id, `conv_prov_${Date.now()}`, null);
 
     seen.length = 0;
     const res = await app.request("/api/agent/message", {
       method: "POST",
       headers: user.headers,
-      body: JSON.stringify({ vakilId: "soli_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
+      body: JSON.stringify({ vakilId: "lirava_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
     });
     assert.equal(res.status, 200);
     const text = (await res.json()).assistantMessage.text as string;
@@ -139,12 +139,12 @@ describe("choosing the AI provider", () => {
     try {
       const app = (await import("../src/index.js")).default;
       const { createConversation } = await import("../src/services/chats/store.js");
-      const conv = await createConversation("soli_master", "Reasoning", user.id, `conv_reason_${Date.now()}`, null);
+      const conv = await createConversation("lirava_master", "Reasoning", user.id, `conv_reason_${Date.now()}`, null);
       seen.length = 0;
       const res = await app.request("/api/agent/message", {
         method: "POST",
         headers: user.headers,
-        body: JSON.stringify({ vakilId: "soli_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
+        body: JSON.stringify({ vakilId: "lirava_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
       });
       const text = (await res.json()).assistantMessage.text as string;
       assert.match(text, /Answer from the hosted model/, "the user gets an answer, not the unavailable message");
@@ -160,12 +160,12 @@ describe("choosing the AI provider", () => {
     process.env.SARVAM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
     const app = (await import("../src/index.js")).default;
     const { createConversation } = await import("../src/services/chats/store.js");
-    const conv = await createConversation("soli_master", "Busy", user.id, `conv_busy_${Date.now()}`, null);
+    const conv = await createConversation("lirava_master", "Busy", user.id, `conv_busy_${Date.now()}`, null);
     failStreams = 1;
     const res = await app.request("/api/agent/message", {
       method: "POST",
       headers: user.headers,
-      body: JSON.stringify({ vakilId: "soli_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
+      body: JSON.stringify({ vakilId: "lirava_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
     });
     const text = (await res.json()).assistantMessage.text as string;
     assert.match(text, /Answer from the hosted model/, "the second try answered");
@@ -177,12 +177,12 @@ describe("choosing the AI provider", () => {
     process.env.SARVAM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
     const app = (await import("../src/index.js")).default;
     const { createConversation } = await import("../src/services/chats/store.js");
-    const conv = await createConversation("soli_master", "Down", user.id, `conv_down_${Date.now()}`, null);
+    const conv = await createConversation("lirava_master", "Down", user.id, `conv_down_${Date.now()}`, null);
     failStreams = 5;
     const res = await app.request("/api/agent/message", {
       method: "POST",
       headers: user.headers,
-      body: JSON.stringify({ vakilId: "soli_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
+      body: JSON.stringify({ vakilId: "lirava_master", text: "What is anticipatory bail?", conversationId: conv.id, provider: "sarvam" }),
     });
     assert.match((await res.json()).assistantMessage.text, /AI model is not available right now/);
     failStreams = 0;
@@ -193,13 +193,13 @@ describe("choosing the AI provider", () => {
     process.env.SARVAM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
     const app = (await import("../src/index.js")).default;
     const { createConversation } = await import("../src/services/chats/store.js");
-    const conv = await createConversation("soli_master", "Loop", user.id, `conv_loop_${Date.now()}`, null);
+    const conv = await createConversation("lirava_master", "Loop", user.id, `conv_loop_${Date.now()}`, null);
     loopNext = true;
     try {
       const res = await app.request("/api/agent/message", {
         method: "POST",
         headers: user.headers,
-        body: JSON.stringify({ vakilId: "soli_master", text: "What does BNS 248 say?", conversationId: conv.id, provider: "sarvam" }),
+        body: JSON.stringify({ vakilId: "lirava_master", text: "What does BNS 248 say?", conversationId: conv.id, provider: "sarvam" }),
       });
       const text = (await res.json()).assistantMessage.text as string;
       assert.match(text, /Section 248 provides/);
