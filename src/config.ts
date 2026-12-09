@@ -32,7 +32,7 @@ export const config = {
   // per message; their settings are in services/agent/providers.ts. These three values are Lirava's own server (CUSTOM_LLM_*),
   // which is also where embeddings and the case-file builds run.
   /** The provider a chat uses when none is picked: custom (our own server), nvidia or sarvam. */
-  defaultLlmProvider: process.env.DEFAULT_LLM_PROVIDER || "custom",
+  defaultLlmProvider: process.env.DEFAULT_LLM_PROVIDER || "sarvam",
   customLlmBaseUrl: process.env.CUSTOM_LLM_BASE_URL || "http://localhost:1618/v1",
   customLlmApiKey: process.env.CUSTOM_LLM_API_KEY || "not-needed",
   customLlmModel: process.env.CUSTOM_LLM_MODEL || "default",
