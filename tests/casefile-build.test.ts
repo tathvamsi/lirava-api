@@ -132,7 +132,13 @@ describe("building a case file from a matter's documents", () => {
 
     const built = await app.request(`/api/matters/${matter.id}/case-file/build`, { method: "POST", headers: alice.headers, body: "{}" });
     assert.equal(built.status, 200);
-    assert.equal((await built.json()).caseFile.status, "ready");
+    // The build runs in the background, so the first answer is "building"; wait for it to finish.
+    assert.ok(["building", "ready"].includes((await built.json()).caseFile.status));
+    for (let i = 0; i < 100; i++) {
+      const view = await app.request(`/api/matters/${matter.id}/case-file`, { headers: alice.headers });
+      if ((await view.json()).caseFile?.status === "ready") break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
 
     const mine = await app.request(`/api/matters/${matter.id}/case-file`, { headers: alice.headers });
     assert.equal(mine.status, 200);

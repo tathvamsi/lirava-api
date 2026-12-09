@@ -32,6 +32,8 @@ import {
 // A criminal file runs to dozens of documents. The build is resumable, so a larger limit costs time, not reliability.
 const MAX_DOCUMENTS = 40;
 const MAX_TOTAL_WINDOWS = 120;
+/** How many windows are read by the model at the same time. */
+const CONCURRENCY = Math.max(1, Number(process.env.CASEFILE_CONCURRENCY || 3));
 const DEFAULT_BUDGET_MS = 100_000;
 const CALL_TIMEOUT_MS = 80_000;
 
@@ -274,15 +276,28 @@ export async function advanceCaseFile(
       return pageCache.get(id)!;
     };
 
+    // Windows are cut once per document, and several are sent to the model at once (it is the slow part). Results are applied
+    // in queue order and saved once per batch, so a build cut short still resumes from a consistent place.
+    const windowCache = new Map<string, ReturnType<typeof planWindows>>();
+    const windowsOf = async (id: string) => {
+      if (!windowCache.has(id)) windowCache.set(id, planWindows(await pagesOf(id)));
+      return windowCache.get(id)!;
+    };
     while (progress.queue.length && Date.now() - started < budget) {
-      const next = progress.queue[0];
-      const windows = planWindows(await pagesOf(next.documentId));
-      const target = windows[next.index];
-      const reply = target ? await askWindow(nameOf(next.documentId), target.text) : null;
-      progress.queue.shift();
-      progress.done++;
-      if (reply) (progress.parts[next.documentId] ??= []).push(reply);
-      else progress.failed++;
+      const batch = progress.queue.slice(0, CONCURRENCY);
+      const replies = await Promise.all(
+        batch.map(async (next) => {
+          const target = (await windowsOf(next.documentId))[next.index];
+          return target ? askWindow(nameOf(next.documentId), target.text) : null;
+        }),
+      );
+      batch.forEach((next, i) => {
+        progress.queue.shift();
+        progress.done++;
+        const reply = replies[i];
+        if (reply) (progress.parts[next.documentId] ??= []).push(reply);
+        else progress.failed++;
+      });
       await save(userId, matterId, { status: "building", progress, error: null });
     }
 
