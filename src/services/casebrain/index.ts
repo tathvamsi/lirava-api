@@ -11,7 +11,7 @@ import { withSchemaLock } from "../db/schema-lock.js";
 import { getCaseFile } from "../casefile/index.js";
 import { buildOnboardingNodes, type OnboardingMatter } from "./onboarding.js";
 
-export const NODE_KINDS = ["section", "party", "fact", "event", "issue", "law", "argument", "evidence", "question", "note"] as const;
+export const NODE_KINDS = ["section", "party", "fact", "event", "issue", "law", "argument", "allegation", "evidence", "question", "note"] as const;
 export const NODE_STATUSES = ["proposed", "confirmed", "disputed"] as const;
 export const NODE_RELATIONS = ["supports", "contradicts", "cites"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
@@ -40,7 +40,7 @@ export interface CaseNode {
   sources: NodeSource[];
   links: NodeLink[];
   status: NodeStatus;
-  origin: "lawyer" | "document";
+  origin: "lawyer" | "document" | "research";
   position: number;
   createdAt: number;
   updatedAt: number;
@@ -97,7 +97,7 @@ const toNode = (r: Row): CaseNode => ({
   sources: Array.isArray(r.sources) ? r.sources : [],
   links: Array.isArray(r.links) ? r.links : [],
   status: r.status,
-  origin: r.origin === "document" ? "document" : "lawyer",
+  origin: r.origin === "document" ? "document" : r.origin === "research" ? "research" : "lawyer",
   position: Number(r.position),
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
@@ -109,6 +109,7 @@ const clip = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slic
 const SECTIONS: Array<[string, string]> = [
   ["parties", "Parties"],
   ["facts", "Facts"],
+  ["allegations", "Allegations"],
   ["chronology", "Chronology"],
   ["issues", "Issues"],
   ["law", "Law and authorities"],
@@ -134,6 +135,12 @@ export async function ensureSections(userId: string, matterId: string): Promise<
       VALUES (${`node_${crypto.randomUUID()}`}, ${matterId}, ${userId}, NULL, 'section', ${title}, 'confirmed', 'lawyer', ${`section:${key}`}, ${i}, ${now}, ${now})
       ON CONFLICT (matter_id, origin_key) WHERE origin_key IS NOT NULL DO NOTHING`;
   }
+  // Earlier versions filed the papers' claims under Arguments. They are allegations, not arguments we make, so move them across.
+  await sql`
+    UPDATE case_nodes SET kind = 'allegation', origin_key = 'doc:allegation:' || substr(origin_key, 14), body = 'Alleged in the papers.',
+      parent_id = (SELECT id FROM case_nodes s WHERE s.matter_id = ${matterId} AND s.user_id = ${userId} AND s.origin_key = 'section:allegations')
+    WHERE matter_id = ${matterId} AND user_id = ${userId} AND origin = 'document' AND kind = 'argument' AND origin_key LIKE 'doc:argument:%'
+      AND NOT EXISTS (SELECT 1 FROM case_nodes o WHERE o.matter_id = ${matterId} AND o.origin_key = 'doc:allegation:' || substr(case_nodes.origin_key, 14))`;
 }
 
 /**
@@ -305,7 +312,7 @@ export async function importCaseFile(userId: string, matterId: string): Promise<
     ...content.parties.filter((p) => cleanName(p.name)).map((p) => ({ section: "Parties", kind: "party" as const, title: cleanName(p.name), body: p.role, date: null, src: p.source, quote: p.quote })),
     ...content.chronology.map((e) => ({ section: "Chronology", kind: "event" as const, title: e.what, body: "", date: e.date, src: e.source, quote: e.quote })),
     ...content.facts.map((f) => ({ section: "Facts", kind: "fact" as const, title: f.text, body: "", date: null, src: f.source, quote: f.quote })),
-    ...content.claims.map((f) => ({ section: "Arguments", kind: "argument" as const, title: f.text, body: "Claim made in the papers.", date: null, src: f.source, quote: f.quote })),
+    ...content.claims.map((f) => ({ section: "Allegations", kind: "allegation" as const, title: f.text, body: "Alleged in the papers.", date: null, src: f.source, quote: f.quote })),
   ];
   let added = 0;
   const now = Date.now();

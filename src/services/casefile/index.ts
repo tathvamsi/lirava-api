@@ -386,6 +386,49 @@ export async function advanceCaseFile(
   }
 }
 
+/**
+ * Adds papers uploaded after the case file was built. Only the new papers are queued; everything already read is kept, so the
+ * reader does a small amount of work and the case tree gains just the new items. Returns true when there is something to read
+ * (the caller then starts the background job). Does nothing while a build is in progress on this server.
+ */
+export async function queueNewPapers(userId: string, matterId: string): Promise<boolean> {
+  if (running.has(matterId)) return false;
+  const row = await readRow(userId, matterId);
+  if (!row || row.status !== "ready" || !row.progress) return false;
+  const progress = row.progress as Progress;
+  const data = (row.data ?? {}) as { content?: CaseFileContent; skipped?: Array<{ name: string; reason: string }>; details?: DerivedDetails };
+  const seen = new Set<string>([...Object.keys(progress.parts ?? {}), ...(progress.failedWindows ?? []).map((w) => w.documentId)]);
+  const skipped = [...(data.skipped ?? [])];
+  const all = await listMatterDocuments(userId, matterId);
+  const queue: Progress["queue"] = [];
+  let noted = false;
+  for (const doc of all) {
+    if (seen.has(doc.id) || skipped.some((x) => x.name === doc.name)) continue;
+    if (doc.duplicateOf) {
+      const original = all.find((d) => d.id === doc.duplicateOf);
+      skipped.push({ name: doc.name, reason: `Same text as "${original?.name ?? "an earlier upload"}", so it was read once.` });
+      noted = true;
+      continue;
+    }
+    if (doc.status !== "ready") {
+      skipped.push({ name: doc.name, reason: doc.note || "No readable text was found. A scanned document or photo needs OCR first." });
+      noted = true;
+      continue;
+    }
+    const windows = planWindows(await loadPages(userId, doc.id));
+    for (let index = 0; index < windows.length && queue.length < MAX_TOTAL_WINDOWS; index++) queue.push({ documentId: doc.id, index });
+  }
+  const merged = { content: data.content ?? mergeCaseFile([]), skipped, details: data.details };
+  if (!queue.length) {
+    if (noted) await save(userId, matterId, { status: "ready", progress, data: merged });
+    return false;
+  }
+  progress.queue.push(...queue);
+  progress.total += queue.length;
+  await save(userId, matterId, { status: "building", progress, data: merged, error: null });
+  return true;
+}
+
 /** Matters whose build was cut short (for example by a restart), so the server can pick them up again. */
 export async function listBuildingCaseFiles(): Promise<Array<{ userId: string; matterId: string }>> {
   const sql = await pg();

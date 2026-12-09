@@ -2,8 +2,9 @@
  * Reads a matter's papers on the server, with no browser needed. The build is resumable (casefile/index.ts), so this just keeps
  * calling it until it is done. Closing the tab, or restarting the server, loses nothing: a restart picks unfinished builds up again.
  */
-import { advanceCaseFile, listBuildingCaseFiles } from "./index.js";
+import { advanceCaseFile, listBuildingCaseFiles, queueNewPapers } from "./index.js";
 import { importCaseFile } from "../casebrain/index.js";
+import { draftAndResearch } from "../casebrain/draft.js";
 
 const jobs = new Map<string, Promise<void>>();
 const MAX_ROUNDS = 60;
@@ -14,16 +15,28 @@ export function startCaseFileJob(userId: string, matterId: string, options: { re
   const job = (async () => {
     try {
       let view = await advanceCaseFile(userId, matterId, { restart: options.restart, retryFailed: options.retryFailed });
-      for (let round = 0; round < MAX_ROUNDS && view.status === "building"; round++) {
+      const drain = async () => {
+        for (let round = 0; round < MAX_ROUNDS && view.status === "building"; round++) view = await advanceCaseFile(userId, matterId);
+      };
+      await drain();
+      // Papers added while this was reading are read next, so the case never stays behind what was uploaded.
+      for (let more = 0; more < 5 && view.status === "ready" && (await queueNewPapers(userId, matterId)); more++) {
         view = await advanceCaseFile(userId, matterId);
+        await drain();
       }
-      // What the papers say goes into the case tree by itself (as items for the lawyer to confirm).
+      // What the papers say goes into the case tree by itself .
       if (view.status === "ready") {
         const { added } = await importCaseFile(userId, matterId).catch((err) => {
           console.warn("[casefile] could not fill the case tree:", (err as Error).message);
           return { added: 0 };
         });
         if (added) console.log(`[casefile] ${added} item(s) added to the case tree of ${matterId}`);
+        // Then arguments for our side are drafted from the case, and the research agent backs them up, so the lawyer finds the case already worked.
+        const found = await draftAndResearch(userId, matterId).catch((err) => {
+          console.warn("[casefile] research agent failed:", (err as Error).message);
+          return null;
+        });
+        if (found && (found.checked || found.drafted)) console.log(`[casefile] drafted ${found.drafted} argument(s); research agent: ${found.linked} link(s), ${found.law} law item(s), ${found.unsupported} still unsupported`);
       }
     } catch (err) {
       console.warn("[casefile] background read failed:", (err as Error).message);

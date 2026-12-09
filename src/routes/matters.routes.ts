@@ -12,11 +12,12 @@ import {
   resolveMatterCheckpoint,
   type MatterIntake,
 } from "../services/repo/index.js";
-import { getCaseFile } from "../services/casefile/index.js";
+import { getCaseFile, queueNewPapers } from "../services/casefile/index.js";
 import { deriveDetails, inferSides, isCivil, nextHearing, isSide, oppositeOf, routeDocuments, sidesAreClear } from "../services/casefile/analysis.js";
-import { startCaseFileJob } from "../services/casefile/background.js";
+import { caseFileJobRunning, startCaseFileJob } from "../services/casefile/background.js";
 import { clearMatterSide, getMatterSide, setMatterSide } from "../services/casefile/side.js";
 import { attachDocumentsToMatter, listMatterDocuments } from "../services/documents/index.js";
+import { clearDraftedArguments, draftAndResearch } from "../services/casebrain/draft.js";
 import { createNode, deleteNode, ensureSections, importCaseFile, listNodes, updateNode, type NodeInput } from "../services/casebrain/index.js";
 import { requireAuth, type AuthEnv } from "../middleware/auth.js";
 
@@ -116,7 +117,11 @@ mattersRoutes.post("/:id/documents", async (c) => {
   const ids = (Array.isArray(body?.fileIds) ? body.fileIds : []).filter((v): v is string => typeof v === "string").slice(0, 100);
   const attached = await attachDocumentsToMatter(userId, ids, matter.id);
   // The papers are read on the server from here, whether or not the page stays open.
-  if (attached > 0) startCaseFileJob(userId, matter.id);
+  if (attached > 0) {
+    // Papers added to a matter that was already read are queued on their own, so only they are read and the case tree gains just their items.
+    if (!caseFileJobRunning(matter.id)) await queueNewPapers(userId, matter.id).catch(() => false);
+    startCaseFileJob(userId, matter.id);
+  }
   return c.json({ attached });
 });
 
@@ -169,7 +174,13 @@ mattersRoutes.put("/:id/side", async (c) => {
   const party = text(body?.party, 200);
   // Now we know who the client is, so the matter's client is filled in (only if it was left empty).
   if (party) await fillMatterDetails(matter.id, userId, { client: party }).catch(() => undefined);
+  const before = await getMatterSide(userId, matter.id);
   const saved = await setMatterSide(userId, matter.id, body.side, party);
+  // With the side known, arguments for it are drafted from the case in the background (and any drafted for the other side are cleared).
+  void (async () => {
+    if (before && before.side !== body.side) await clearDraftedArguments(userId, matter.id);
+    await draftAndResearch(userId, matter.id);
+  })().catch((err) => console.warn("[draft] could not draft arguments:", (err as Error).message));
   const caseFile = await getCaseFile(userId, matter.id);
   const opposite = caseFile?.content ? oppositeOf(inferSides(caseFile.content.parties), body.side) : "";
   return c.json({ ourSide: saved, oppositeParty: opposite });
@@ -203,6 +214,20 @@ mattersRoutes.post("/:id/nodes/import", async (c) => {
   if (!matter) return c.json({ error: "Matter not found." }, 404);
   const { added } = await importCaseFile(userId, matter.id);
   return c.json({ added, nodes: await listNodes(userId, matter.id) });
+});
+
+/** Drafts the arguments for our side from the case, then has the research agent link them to what backs them up and add the law they rest on. */
+mattersRoutes.post("/:id/nodes/research", async (c) => {
+  const userId = c.get("user").id;
+  const matter = await getMatterForUser(c.req.param("id"), userId);
+  if (!matter) return c.json({ error: "Matter not found." }, 404);
+  const body = (await c.req.json().catch(() => null)) as { all?: boolean } | null;
+  const result = await draftAndResearch(userId, matter.id, { all: body?.all === true }).catch((err) => {
+    console.warn("[research] failed:", (err as Error).message);
+    return null;
+  });
+  if (!result) return c.json({ error: "The research agent could not finish. Please try again." }, 502);
+  return c.json({ ...result, nodes: await listNodes(userId, matter.id) });
 });
 
 mattersRoutes.patch("/:id/nodes/:nodeId", async (c) => {

@@ -20,7 +20,8 @@ describe("the case knowledge tree", () => {
     // The starting sections appear on first use.
     const first = (await (await send("", alice, "GET")).json()) as { nodes: Node[] };
     const sections = first.nodes.filter((n) => n.kind === "section");
-    assert.equal(sections.length, 8);
+    assert.equal(sections.length, 9);
+    assert.ok(sections.some((s) => s.title === "Allegations"), "the papers' claims have their own section");
     const facts = sections.find((s) => s.title === "Facts")!;
     const issues = sections.find((s) => s.title === "Issues")!;
 

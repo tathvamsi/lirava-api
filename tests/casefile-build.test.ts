@@ -144,6 +144,41 @@ describe("building a case file from a matter's documents", () => {
     assert.equal(second.content!.parties.length, 1);
   });
 
+  it("reads only papers added after the case file was built, and keeps what was already read", async () => {
+    const { advanceCaseFile, queueNewPapers } = await import("../src/services/casefile/index.js");
+    const { linkDocuments } = await import("../src/services/documents/index.js");
+    const { app, matter } = await matterWithDocument(alice, NOTICE);
+    const first = await advanceCaseFile(alice.id, matter.id);
+    assert.equal(first.status, "ready");
+    assert.equal(first.progress.total, 1);
+
+    // Nothing new yet: nothing to queue, and no model call.
+    const before = calls;
+    assert.equal(await queueNewPapers(alice.id, matter.id), false);
+    assert.equal(calls, before);
+
+    // A second paper arrives.
+    const form = new FormData();
+    form.append("file", new File([NOTICE.replace("14 March 2026", "21 March 2026") + " Reminder sent by registered post."], "reminder.txt", { type: "text/plain" }));
+    const up = await app.request("/api/vakils/lirava_master/files", { method: "POST", headers: { Authorization: alice.headers.Authorization }, body: form });
+    const fileId = (await up.json()).files[0].id as string;
+    await linkDocuments(alice.id, [fileId], null, matter.id);
+
+    assert.equal(await queueNewPapers(alice.id, matter.id), true);
+    const queued = await advanceCaseFile(alice.id, matter.id, { budgetMs: 0 });
+    assert.equal(queued.status, "building");
+    assert.equal(queued.progress.total, 2);
+    assert.equal(queued.progress.done, 1, "the first paper is not read again");
+
+    const second = await advanceCaseFile(alice.id, matter.id);
+    assert.equal(second.status, "ready");
+    assert.equal(second.progress.done, 2);
+    assert.equal(second.content!.documents.length, 2);
+    assert.equal(calls - before, 1, "only the new paper went to the model");
+    // Asking again finds nothing further.
+    assert.equal(await queueNewPapers(alice.id, matter.id), false);
+  });
+
   it("says plainly when a matter has nothing to read", async () => {
     const { advanceCaseFile } = await import("../src/services/casefile/index.js");
     const { matter } = await matterWithDocument(alice, null);
