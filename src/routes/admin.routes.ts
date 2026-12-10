@@ -9,6 +9,7 @@ import { indexProvisions } from "../services/admin/corpus.js";
 import { adminExtraRoutes } from "./admin-extra.routes.js";
 import { listApiKeys, createApiKey, revokeApiKey } from "../services/admin/api-keys.js";
 import { getTelemetryMetrics } from "../services/admin/telemetry.js";
+import { getFeedbackReport } from "../services/admin/feedback.js";
 import { listAuditLogs, logAuditEvent } from "../services/admin/audit-ledger.js";
 import { checkLlmHealth } from "../services/agent/client.js";
 import { pgData } from "../services/data/pg.js";
@@ -229,6 +230,9 @@ adminRoutes.get("/analytics", async (c) => {
   const data = await getTelemetryMetrics(timeRange, orgId);
   return c.json(data);
 });
+
+// Thumbs up / down on answers, with reasons and comments (the question and answer only when the lawyer shared the chat).
+adminRoutes.get("/feedback", async (c) => c.json(await getFeedbackReport(c.req.query("timeRange") || "24h")));
 
 // ---------------- Audit Logs ----------------
 adminRoutes.get("/audit-logs", async (c) => {

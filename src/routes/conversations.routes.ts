@@ -12,6 +12,7 @@ import {
   moveConversation,
   setConversationFlags,
   listMessages,
+  setMessageFeedback,
 } from "../services/chats/store.js";
 
 export const conversationsRoutes = new Hono<AuthEnv>();
@@ -120,5 +121,21 @@ conversationsRoutes.post("/:id/move", async (c) => {
     return c.json({ success: true, conversation: conv });
   } catch (err) {
     return fail(c, err, "Failed to move conversation");
+  }
+});
+
+/** The lawyer's thumbs on one answer: { rating: "up" | "down" | null, reason?, comment?, shareContext? }. null clears it. */
+conversationsRoutes.put("/:id/messages/:messageId/feedback", async (c) => {
+  const userId = c.get("user").id;
+  try {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const rating = body?.rating;
+    if (rating !== "up" && rating !== "down" && rating !== null) return c.json({ error: "rating must be up, down or null." }, 400);
+    const feedback = await setMessageFeedback(userId, c.req.param("id"), c.req.param("messageId"), {
+      rating, reason: body?.reason, comment: body?.comment, shareContext: body?.shareContext,
+    });
+    return c.json({ feedback });
+  } catch (err) {
+    return fail(c, err, "Could not save your feedback.");
   }
 });
