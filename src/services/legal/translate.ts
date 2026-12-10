@@ -121,6 +121,8 @@ export async function translateToEnglish(text: string, opts: { signal?: AbortSig
   const key = `${activeProvider().id}|${source.toLowerCase()}`;
   if (cache.has(key)) return cache.get(key) ?? null;
 
+  // One retry if the model call itself fails or times out (a cold start is the usual cause); a caller that gave up is not retried.
+  for (let attempt = 0; attempt < 2; attempt++) {
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 8000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
   try {
@@ -151,8 +153,10 @@ export async function translateToEnglish(text: string, opts: { signal?: AbortSig
     return result;
   } catch {
     // Not cached: the model may be back next time.
-    return null;
+    if (opts.signal?.aborted) return null;
   }
+  }
+  return null;
 }
 
 /** For tests: forget everything remembered. */
