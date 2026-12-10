@@ -60,7 +60,8 @@ const KNOWN: Record<string, [string, string]> = {
   "A1986-60": ["Indecent Representation of Women (Prohibition) Act, 1986", "IRWPA"],
 };
 /** Acts that are also embedded for meaning-based search (the rest stay searchable by words). */
-const PRIORITY = Object.keys(KNOWN);
+const [slice, of] = (process.env.SLICE || "0/1").split("/").map(Number); // SLICE=1/4 runs every 4th Act, so several workers can embed in parallel
+const PRIORITY = Object.keys(KNOWN).filter((_, i) => i % of === slice);
 
 const SMALL = new Set(["of", "and", "the", "for", "to", "in", "on", "or", "by", "with", "etc"]);
 const nice = (t: string) => {
@@ -100,10 +101,10 @@ const perAct: Record<string, number> = {};
 rows.forEach((r) => (perAct[r.act_code] = (perAct[r.act_code] || 0) + 1));
 console.log(`to add: ${rows.length} sections from ${Object.keys(perAct).length} Acts; skipped ${skippedExisting} already in the library, ${skippedEmpty} empty/omitted`);
 console.log("key Acts:", PRIORITY.slice(0, 14).map((id) => `${KNOWN[id][1]}=${perAct[KNOWN[id][1]] ?? 0}`).join(" "));
-if (!write) { console.log("dry run: nothing written (add --write)"); process.exit(0); }
+if (!write && !embed) { console.log("dry run: nothing written (add --write)"); process.exit(0); }
 
 let added = 0;
-for (let i = 0; i < rows.length; i += 100) {
+for (let i = 0; write && i < rows.length; i += 100) {
   const res = await sql`INSERT INTO legal_provisions ${sql(rows.slice(i, i + 100), "id", "act", "act_code", "section", "section_num", "title", "text", "source", "year", "category", "document_id", "created_at")} ON CONFLICT (id) DO NOTHING RETURNING id`;
   added += res.length;
   if ((i / 100) % 50 === 0) console.log(`  inserted ${added}/${rows.length}`);
