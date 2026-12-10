@@ -29,7 +29,7 @@ import { requireAuth } from "./middleware/auth.js";
 import { pgData } from "./services/data/pg.js";
 import { runningFor } from "./services/agent/runtime.js";
 import { corsOrigin } from "./middleware/security.js";
-import { initChatStore } from "./services/chats/store.js";
+import { initAnalyticsStore } from "./services/admin/analytics-store.js";
 import { seedBuiltInProvisions } from "./services/legal/provisions.js";
 import { LEGAL_FOUNDATIONAL_CORPUS } from "./services/legal/corpus-seeder.js";
 import { getSql } from "./services/db/postgres.js";
@@ -38,8 +38,8 @@ const app = new Hono();
 if (config.nodeEnv !== "test") {
     pgData().catch((err) => console.error("[soli-backend] Data storage is unavailable:", err.message));
 }
-// Chats live in PostgreSQL. Create the tables.
-initChatStore().catch((err) => {
+// Chats live in PostgreSQL. Create the tables, then the analytics table that is filled from them.
+initAnalyticsStore().catch((err) => {
     console.error("[soli-backend] Chat storage is unavailable:", err.message);
 });
 // The built-in starter provisions are also kept in PostgreSQL, so statute search works without the embedding server.

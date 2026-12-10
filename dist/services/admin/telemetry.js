@@ -1,4 +1,5 @@
 import { pgData } from "../data/pg.js";
+import { initAnalyticsStore } from "./analytics-store.js";
 const RANGES = {
     "1h": { ms: 3600_000, bucketMs: 5 * 60_000 },
     "24h": { ms: 24 * 3600_000, bucketMs: 3600_000 },
@@ -6,8 +7,8 @@ const RANGES = {
     "30d": { ms: 30 * 24 * 3600_000, bucketMs: 24 * 3600_000 },
 };
 /**
- * What the system actually did: prompts and answers counted from stored chats. "Active now" means a user with
- * chat activity in the last 15 minutes; sessions do not have a heartbeat column, so a valid session is reported
+ * What the system actually did: prompts, answers and sign-ins counted from analytics_events. "Active now" means a
+ * user with chat activity in the last 15 minutes; sessions do not have a heartbeat column, so a valid session is reported
  * separately and is not presented as proof that someone is currently looking at the app.
  */
 export async function getTelemetryMetrics(timeRange = "24h", orgId) {
@@ -15,33 +16,38 @@ export async function getTelemetryMetrics(timeRange = "24h", orgId) {
     const since = Date.now() - range.ms;
     const activeSince = Date.now() - 15 * 60_000;
     const sql = await pgData();
+    await initAnalyticsStore();
     const [rows, userRow, activeRow, sessionRow, usageRow, allTimeRow, topRows] = await Promise.all([
         sql `
       SELECT
-        (cm.created_at / ${range.bucketMs})::bigint * ${range.bucketMs} AS bucket,
-        COUNT(*) FILTER (WHERE cm.role = 'vakil')::int AS answers,
-        COUNT(*) FILTER (WHERE cm.role = 'user')::int AS prompts,
-        COUNT(DISTINCT cm.user_id)::int AS active_users
-      FROM chat_messages cm
-      INNER JOIN users u ON u.id::text = cm.user_id AND u.role = 'user'
-      WHERE cm.created_at >= ${since}
+        (e.created_at / ${range.bucketMs})::bigint * ${range.bucketMs} AS bucket,
+        COUNT(*) FILTER (WHERE e.event = 'answer')::int AS answers,
+        COUNT(*) FILTER (WHERE e.event = 'prompt')::int AS prompts,
+        COUNT(DISTINCT e.user_id)::int AS active_users
+      FROM analytics_events e
+      INNER JOIN users u ON u.id::text = e.user_id AND u.role = 'user'
+      WHERE e.created_at >= ${since} AND e.event <> 'login'
       GROUP BY 1 ORDER BY 1`,
-        sql `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE created_at >= NOW() - (${range.ms} * INTERVAL '1 millisecond'))::int AS new_in_range, (SELECT MAX(s.created_at) FROM sessions s INNER JOIN users su ON su.id = s.user_id WHERE su.role = 'user') AS last_login FROM users WHERE role = 'user'`,
-        sql `SELECT COUNT(DISTINCT cm.user_id)::int AS n FROM chat_messages cm INNER JOIN users u ON u.id::text = cm.user_id AND u.role = 'user' WHERE cm.created_at >= ${activeSince} AND cm.user_id <> ''`,
+        sql `
+      SELECT COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE u.created_at >= NOW() - (${range.ms} * INTERVAL '1 millisecond'))::int AS new_in_range,
+        (SELECT MAX(e.created_at) FROM analytics_events e INNER JOIN users eu ON eu.id::text = e.user_id AND eu.role = 'user' WHERE e.event = 'login') AS last_login
+      FROM users u WHERE u.role = 'user'`,
+        sql `SELECT COUNT(DISTINCT e.user_id)::int AS n FROM analytics_events e INNER JOIN users u ON u.id::text = e.user_id AND u.role = 'user' WHERE e.created_at >= ${activeSince} AND e.event <> 'login'`,
         sql `SELECT COUNT(DISTINCT user_id)::int AS n FROM sessions s INNER JOIN users u ON u.id = s.user_id WHERE s.expires_at > NOW() AND u.role = 'user'`,
-        sql `SELECT COUNT(*) FILTER (WHERE role = 'user')::int AS prompts, COUNT(*) FILTER (WHERE role = 'vakil')::int AS answers FROM chat_messages WHERE created_at >= ${since}`,
-        sql `SELECT COUNT(*) FILTER (WHERE role = 'user')::int AS prompts, COUNT(*) FILTER (WHERE role = 'vakil')::int AS answers FROM chat_messages`,
+        sql `SELECT COUNT(*) FILTER (WHERE e.event = 'prompt')::int AS prompts, COUNT(*) FILTER (WHERE e.event = 'answer')::int AS answers FROM analytics_events e INNER JOIN users u ON u.id::text = e.user_id AND u.role = 'user' WHERE e.created_at >= ${since}`,
+        sql `SELECT COUNT(*) FILTER (WHERE e.event = 'prompt')::int AS prompts, COUNT(*) FILTER (WHERE e.event = 'answer')::int AS answers FROM analytics_events e INNER JOIN users u ON u.id::text = e.user_id AND u.role = 'user'`,
+        // Chats are counted apart from events: joining both at once would multiply one count by the other.
         sql `
       SELECT
         u.id, u.name, u.email,
-        COUNT(cm.id) FILTER (WHERE cm.role = 'user' AND cm.created_at >= ${since})::int AS prompts,
-        COUNT(cm.id) FILTER (WHERE cm.role = 'vakil' AND cm.created_at >= ${since})::int AS answers,
-        COUNT(DISTINCT c.id) FILTER (WHERE c.updated_at >= ${since})::int AS conversations,
-        MAX(cm.created_at) AS last_activity,
-        (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_login
+        COUNT(e.id) FILTER (WHERE e.event = 'prompt' AND e.created_at >= ${since})::int AS prompts,
+        COUNT(e.id) FILTER (WHERE e.event = 'answer' AND e.created_at >= ${since})::int AS answers,
+        (SELECT COUNT(*)::int FROM chat_conversations c WHERE c.user_id = u.id::text AND c.updated_at >= ${since}) AS conversations,
+        MAX(e.created_at) FILTER (WHERE e.event <> 'login') AS last_activity,
+        MAX(e.created_at) FILTER (WHERE e.event = 'login') AS last_login
       FROM users u
-      LEFT JOIN chat_messages cm ON cm.user_id = u.id::text
-      LEFT JOIN chat_conversations c ON c.user_id = u.id::text
+      LEFT JOIN analytics_events e ON e.user_id = u.id::text
       WHERE u.role = 'user'
       GROUP BY u.id, u.name, u.email
       ORDER BY answers DESC, prompts DESC, last_activity DESC NULLS LAST
@@ -79,7 +85,7 @@ export async function getTelemetryMetrics(timeRange = "24h", orgId) {
             activeNow: Number(activeRow[0]?.n ?? 0),
             activeWindowMinutes: 15,
             signedInSessions: Number(sessionRow[0]?.n ?? 0),
-            lastLogin: userRow[0]?.last_login == null ? null : new Date(userRow[0].last_login).toISOString(),
+            lastLogin: userRow[0]?.last_login == null ? null : new Date(Number(userRow[0].last_login)).toISOString(),
         },
         usage: {
             prompts: Number(usageRow[0]?.prompts ?? 0),
@@ -97,7 +103,7 @@ export async function getTelemetryMetrics(timeRange = "24h", orgId) {
             aiResponses: Number(r.answers ?? 0),
             conversations: Number(r.conversations ?? 0),
             lastActivity: r.last_activity == null ? null : new Date(Number(r.last_activity)).toISOString(),
-            lastLogin: r.last_login == null ? null : new Date(r.last_login).toISOString(),
+            lastLogin: r.last_login == null ? null : new Date(Number(r.last_login)).toISOString(),
         })),
     };
 }
