@@ -38,7 +38,7 @@ export const CANONICAL_CONCORDANCE_DATA: Array<{
   { old_act: "IPC_1860", old_section: "420", new_act: "BNS_2023", new_section: "318", subject: "Cheating and dishonestly inducing delivery of property" },
   { old_act: "IPC_1860", old_section: "120B", new_act: "BNS_2023", new_section: "61", subject: "Criminal conspiracy" },
   { old_act: "IPC_1860", old_section: "34", new_act: "BNS_2023", new_section: "3(5)", subject: "Common intention" },
-  { old_act: "IPC_1860", old_section: "124A", new_act: "BNS_2023", new_section: "152", subject: "Sedition / Sovereignty of India" },
+  { old_act: "IPC_1860", old_section: "124A", new_act: "BNS_2023", new_section: "152", subject: "Sedition / Sovereignty of India", notes: "Sedition (IPC 124A) was dropped from the BNS. BNS 152 is a different, related offence (acts endangering sovereignty, unity and integrity of India), not a direct equivalent." },
   { old_act: "IEA_1872", old_section: "65B", new_act: "BSA_2023", new_section: "63", subject: "Admissibility of electronic records certificate" },
 ];
 
