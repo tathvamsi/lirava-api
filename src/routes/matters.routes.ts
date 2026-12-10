@@ -205,8 +205,12 @@ mattersRoutes.get("/:id/nodes", async (c) => {
   const userId = c.get("user").id;
   const matter = await getMatterForUser(c.req.param("id"), userId);
   if (!matter) return c.json({ error: "Matter not found." }, 404);
-  await ensureSections(userId, matter.id);
-  return c.json({ nodes: await listNodes(userId, matter.id) });
+  let nodes = await listNodes(userId, matter.id);
+  if (nodes.length === 0) {
+    await ensureSections(userId, matter.id);
+    nodes = await listNodes(userId, matter.id);
+  }
+  return c.json({ nodes });
 });
 
 mattersRoutes.post("/:id/nodes", async (c) => {

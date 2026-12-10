@@ -201,12 +201,15 @@ async function assertMatterOwned(matterId: string, userId: string) {
 
 // ---------------- Conversations ----------------
 
-export async function listConversations(userId: string, vakilId?: string): Promise<Conversation[]> {
+export async function listConversations(userId: string, vakilId?: string, matterId?: string): Promise<Conversation[]> {
   const uid = requireUser(userId);
   const sql = await pg();
-  const rows = vakilId
-    ? await sql`SELECT * FROM chat_conversations WHERE user_id = ${uid} AND vakil_id = ${vakilId} ORDER BY updated_at DESC`
-    : await sql`SELECT * FROM chat_conversations WHERE user_id = ${uid} ORDER BY updated_at DESC`;
+  const rows = await sql`
+    SELECT * FROM chat_conversations
+    WHERE user_id = ${uid}
+    ${vakilId ? sql`AND vakil_id = ${vakilId}` : sql``}
+    ${matterId ? sql`AND matter_id = ${matterId}` : sql``}
+    ORDER BY updated_at DESC`;
   return rows.map(toConversation);
 }
 

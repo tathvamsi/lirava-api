@@ -72,9 +72,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS case_nodes_origin_key_idx ON case_nodes (matte
 `;
 
 let ready: Promise<void> | null = null;
-async function pg() {
+function readSql() {
   const sql = getSql();
   if (!sql) throw new Error("DATABASE_URL is not configured.");
+  return sql;
+}
+
+async function pg() {
+  const sql = readSql();
   if (!ready) {
     ready = withSchemaLock(sql, async (tx) => {
       await tx.unsafe(SCHEMA);
@@ -122,9 +127,17 @@ const SECTIONS: Array<[string, string]> = [
 ];
 
 export async function listNodes(userId: string, matterId: string): Promise<CaseNode[]> {
-  const sql = await pg();
-  const rows = await sql`SELECT * FROM case_nodes WHERE user_id = ${userId} AND matter_id = ${matterId} ORDER BY position ASC, created_at ASC`;
-  return rows.map(toNode);
+  try {
+    const rows = await readSql()`SELECT * FROM case_nodes WHERE user_id = ${userId} AND matter_id = ${matterId} ORDER BY position ASC, created_at ASC`;
+    return rows.map(toNode);
+  } catch (error) {
+    // A fresh deployment may not have created the table yet. Only that first read
+    // takes the schema path; normal reads never wait on the global DDL lock.
+    if ((error as { code?: string })?.code !== "42P01") throw error;
+    const sql = await pg();
+    const rows = await sql`SELECT * FROM case_nodes WHERE user_id = ${userId} AND matter_id = ${matterId} ORDER BY position ASC, created_at ASC`;
+    return rows.map(toNode);
+  }
 }
 
 /** Creates the starting sections once. Safe to call again. */

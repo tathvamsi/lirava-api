@@ -402,6 +402,19 @@ export async function listArtifacts(userId: string, options?: { agentOnly?: bool
   return rows.map(toArtifact);
 }
 
+/** Lightweight artifact rows for the workspace snapshot; full content is fetched only when opened. */
+export async function listArtifactSummaries(userId: string): Promise<DocumentArtifact[]> {
+  if (!userId) return [];
+  const sql = await pgData();
+  const rows = await sql`
+    SELECT id, user_id, vakil_id, conversation_id, title, filename, kind, ''::text AS content, summary, metadata,
+           file_id, pdf_file_id, docx_file_id, created_at, updated_at
+    FROM app_artifacts
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC`;
+  return rows.map(toArtifact);
+}
+
 /** An artifact is returned only to the user who owns it. */
 export async function getArtifactForUser(id: string, userId: string): Promise<DocumentArtifact | null> {
   if (!userId) return null;
@@ -503,9 +516,9 @@ export async function getSnapshot(userId: string) {
   // Everything here comes from PostgreSQL and only includes this user's rows (plus the shared built-in agents).
   const [vakils, messages, conversations, artifacts, preferences] = await Promise.all([
     listVakils(userId),
-    listRecentMessages(userId),
+    listRecentMessages(userId, 100),
     listConversations(userId),
-    listArtifacts(userId),
+    listArtifactSummaries(userId),
     getPreferences(userId),
   ]);
 

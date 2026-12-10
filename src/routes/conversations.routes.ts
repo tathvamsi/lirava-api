@@ -29,10 +29,11 @@ function fail(c: { json: (body: unknown, status?: any) => Response }, err: unkno
 conversationsRoutes.get("/", async (c) => {
   const userId = c.get("user").id;
   const raw = c.req.query("vakilId");
+  const matterId = c.req.query("matterId")?.trim() || undefined;
   const vakilId = parseVakilId(raw);
   if (raw !== undefined && !vakilId) return c.json({ error: "Invalid vakilId" }, 400);
   try {
-    return c.json({ conversations: await listConversations(userId, vakilId ?? undefined) });
+    return c.json({ conversations: await listConversations(userId, vakilId ?? undefined, matterId) });
   } catch (err) {
     return fail(c, err, "Failed to load conversations");
   }
