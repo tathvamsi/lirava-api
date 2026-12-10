@@ -60,6 +60,10 @@ export const config = {
   ocrBaseUrl: (process.env.OCR_BASE_URL || "").replace(/\/$/, ""),
   ocrApiKey: process.env.OCR_API_KEY || "",
   ocrLang: process.env.OCR_LANG || "auto",
+  /** "nvidia" reads scans with NVIDIA NIM (nemoretriever-ocr) instead of our own Tesseract service. Needs NVIDIA_API_KEY and pdftoppm. */
+  ocrProvider: (process.env.OCR_PROVIDER || "").toLowerCase(),
+  nvidiaApiKey: process.env.NVIDIA_API_KEY || "",
+  nvidiaOcrUrl: process.env.NVIDIA_OCR_URL || "https://ai.api.nvidia.com/v1/cv/nvidia/nemoretriever-ocr",
 
   /**
    * Document conversion service (Microsoft MarkItDown, on our own server). It turns Word, PowerPoint, Excel, HTML and
@@ -81,6 +85,9 @@ export const config = {
   embeddingApiKey: process.env.EMBEDDING_API_KEY || process.env.CUSTOM_LLM_API_KEY || "",
   embeddingModelName: process.env.EMBEDDING_MODEL || process.env.CUSTOM_EMBEDDING_MODEL || "default",
   embeddingDimensions: Number(process.env.EMBEDDING_DIMENSIONS || 1024),
+  /** NVIDIA NIM embedding models (nemotron-3.5-embed, nv-embedqa) need input_type query/passage and can shrink vectors with "dimensions". */
+  embeddingInputType: /^(1|true|yes)$/i.test(process.env.EMBEDDING_INPUT_TYPE || ""),
+  embeddingSendDimensions: /^(1|true|yes)$/i.test(process.env.EMBEDDING_SEND_DIMENSIONS || ""),
   chunkSize: Number(process.env.CHUNK_SIZE || 1200),
   chunkOverlap: Number(process.env.CHUNK_OVERLAP || 200),
   topK: Number(process.env.TOP_K || 5),

@@ -21,7 +21,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=4000 \
     HOST=0.0.0.0
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl poppler-utils \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs app \
   && mkdir -p /data && chown -R app:nodejs /data /app

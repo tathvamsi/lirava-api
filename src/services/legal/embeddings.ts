@@ -72,6 +72,16 @@ export function generateDeterministicVector(text: string, dimensions = 1024): nu
   return result;
 }
 
+/** The request body; NIM models also get input_type (query or passage) and the vector size when configured. */
+function embeddingBody(input: string | string[], kind: EmbeddingKind): Record<string, unknown> {
+  return {
+    model: config.embeddingModelName,
+    input,
+    ...(config.embeddingInputType ? { input_type: kind, truncate: "END" } : {}),
+    ...(config.embeddingSendDimensions ? { dimensions: config.embeddingDimensions || 1024 } : {}),
+  };
+}
+
 export async function embedText(text: string, kind: EmbeddingKind = "query"): Promise<number[]> {
   const normalized = text.trim();
   const dim = config.embeddingDimensions || 1024;
@@ -101,10 +111,7 @@ export async function embedText(text: string, kind: EmbeddingKind = "query"): Pr
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.embeddingApiKey}`,
       },
-      body: JSON.stringify({
-        model: config.embeddingModelName,
-        input: normalized,
-      }),
+      body: JSON.stringify(embeddingBody(normalized, kind)),
       signal: AbortSignal.timeout(config.upstreamTimeoutMs),
     });
 
@@ -157,10 +164,7 @@ export async function embedMany(texts: string[], kind: EmbeddingKind = "passage"
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.embeddingApiKey}` },
-        body: JSON.stringify({
-          model: config.embeddingModelName,
-          input: batch,
-        }),
+        body: JSON.stringify(embeddingBody(batch, kind)),
         signal: AbortSignal.timeout(Math.max(config.upstreamTimeoutMs, 30_000)),
       });
       if (!res.ok) throw new Error(`Embedding request failed with HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
