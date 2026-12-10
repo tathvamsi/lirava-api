@@ -150,6 +150,7 @@ adminExtraRoutes.get("/users", async (c) => {
   const like = q ? `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null;
   const rows = await sql`
     SELECT u.id, u.name, u.email, u.role, u.created_at,
+           (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_login_at,
            (SELECT COUNT(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions,
            (SELECT COUNT(*)::int FROM chat_conversations c WHERE c.user_id = u.id::text) AS conversations,
            (SELECT COUNT(*)::int FROM app_matters m WHERE m.user_id = u.id::text) AS matters
@@ -164,6 +165,7 @@ adminExtraRoutes.get("/users", async (c) => {
       email: r.email,
       role: r.role,
       createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      lastLogin: r.last_login_at == null ? null : new Date(r.last_login_at).toISOString(),
       activeSessions: Number(r.active_sessions),
       conversations: Number(r.conversations),
       matters: Number(r.matters),
