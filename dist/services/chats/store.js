@@ -20,6 +20,8 @@ export class ChatError extends Error {
         this.status = status;
     }
 }
+/** The reasons a lawyer can give for a thumbs down. */
+export const FEEDBACK_REASONS = ["wrong-law", "citation", "ignored-papers", "incomplete", "unclear", "other"];
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS chat_conversations (
   id          TEXT PRIMARY KEY,
@@ -32,6 +34,7 @@ CREATE TABLE IF NOT EXISTS chat_conversations (
 );
 CREATE INDEX IF NOT EXISTS chat_conversations_user_idx ON chat_conversations (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_conversations_user_vakil_idx ON chat_conversations (user_id, vakil_id);
+CREATE INDEX IF NOT EXISTS chat_conversations_user_matter_idx ON chat_conversations (user_id, matter_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id              TEXT PRIMARY KEY,
@@ -55,6 +58,23 @@ ALTER TABLE chat_conversations ADD COLUMN IF NOT EXISTS summary TEXT;
 ALTER TABLE chat_conversations ADD COLUMN IF NOT EXISTS summary_upto BIGINT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS chat_messages_conv_idx ON chat_messages (conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS chat_messages_user_idx ON chat_messages (user_id, created_at DESC);
+
+-- One thumbs up or down per answer, with an optional reason and comment. The question and answer text are only
+-- shown to the team when the lawyer ticked "share this chat" (share_context).
+CREATE TABLE IF NOT EXISTS message_feedback (
+  message_id      TEXT PRIMARY KEY REFERENCES chat_messages (id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  vakil_id        TEXT NOT NULL,
+  rating          TEXT NOT NULL CHECK (rating IN ('up', 'down')),
+  reason          TEXT,
+  comment         TEXT,
+  share_context   BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at      BIGINT NOT NULL,
+  updated_at      BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS message_feedback_updated_idx ON message_feedback (updated_at DESC);
+CREATE INDEX IF NOT EXISTS message_feedback_user_idx ON message_feedback (user_id);
 `;
 let ready = null;
 /** Returns the Postgres client once the chat tables exist. Throws if Postgres is not configured. */
@@ -104,8 +124,12 @@ const toMessage = (r) => ({
     attachments: Array.isArray(r.attachments) ? r.attachments : null,
     citations: Array.isArray(r.citations) ? r.citations : null,
     artifactId: r.artifact_id ?? null,
+    feedback: r.fb_rating
+        ? { rating: r.fb_rating, reason: r.fb_reason ?? null, comment: r.fb_comment ?? null, shareContext: r.fb_share === true }
+        : null,
     createdAt: Number(r.created_at),
 });
+const WITH_FEEDBACK = `m.*, f.rating AS fb_rating, f.reason AS fb_reason, f.comment AS fb_comment, f.share_context AS fb_share`;
 function requireUser(userId) {
     if (!userId || !userId.trim())
         throw new ChatError(401, "Sign in required.");
@@ -117,12 +141,15 @@ async function assertMatterOwned(matterId, userId) {
         throw new ChatError(404, "Matter not found.");
 }
 // ---------------- Conversations ----------------
-export async function listConversations(userId, vakilId) {
+export async function listConversations(userId, vakilId, matterId) {
     const uid = requireUser(userId);
     const sql = await pg();
-    const rows = vakilId
-        ? await sql `SELECT * FROM chat_conversations WHERE user_id = ${uid} AND vakil_id = ${vakilId} ORDER BY updated_at DESC`
-        : await sql `SELECT * FROM chat_conversations WHERE user_id = ${uid} ORDER BY updated_at DESC`;
+    const rows = await sql `
+    SELECT * FROM chat_conversations
+    WHERE user_id = ${uid}
+    ${vakilId ? sql `AND vakil_id = ${vakilId}` : sql ``}
+    ${matterId ? sql `AND matter_id = ${matterId}` : sql ``}
+    ORDER BY updated_at DESC`;
     return rows.map(toConversation);
 }
 /** Returns the conversation only if `userId` owns it; otherwise null (indistinguishable from "not found"). */
@@ -242,16 +269,48 @@ export async function listMessages(conversationId, userId) {
     const uid = requireUser(userId);
     const sql = await pg();
     const rows = await sql `
-    SELECT * FROM chat_messages WHERE conversation_id = ${conversationId} AND user_id = ${uid}
-    ORDER BY created_at ASC`;
+    SELECT ${sql.unsafe(WITH_FEEDBACK)} FROM chat_messages m
+    LEFT JOIN message_feedback f ON f.message_id = m.id
+    WHERE m.conversation_id = ${conversationId} AND m.user_id = ${uid}
+    ORDER BY m.created_at ASC`;
     return rows.map(toMessage);
+}
+/**
+ * Saves, changes or clears (rating null) the lawyer's thumbs on one answer. Only their own answers can be rated:
+ * the message must belong to this user and conversation and be written by the assistant.
+ */
+export async function setMessageFeedback(userId, conversationId, messageId, input) {
+    const uid = requireUser(userId);
+    const sql = await pg();
+    const found = await sql `
+    SELECT id, vakil_id FROM chat_messages
+    WHERE id = ${messageId} AND conversation_id = ${conversationId} AND user_id = ${uid} AND role IN ('vakil', 'assistant')`;
+    if (!found[0])
+        throw new ChatError(404, "That answer was not found.");
+    if (input.rating === null) {
+        await sql `DELETE FROM message_feedback WHERE message_id = ${messageId} AND user_id = ${uid}`;
+        return null;
+    }
+    const reason = FEEDBACK_REASONS.includes(String(input.reason)) ? input.reason : null;
+    const comment = typeof input.comment === "string" ? input.comment.trim().slice(0, 1000) || null : null;
+    const shareContext = input.shareContext === true;
+    const now = Date.now();
+    await sql `
+    INSERT INTO message_feedback (message_id, conversation_id, user_id, vakil_id, rating, reason, comment, share_context, created_at, updated_at)
+    VALUES (${messageId}, ${conversationId}, ${uid}, ${found[0].vakil_id}, ${input.rating}, ${reason}, ${comment}, ${shareContext}, ${now}, ${now})
+    ON CONFLICT (message_id) DO UPDATE SET
+      rating = EXCLUDED.rating, reason = EXCLUDED.reason, comment = EXCLUDED.comment,
+      share_context = EXCLUDED.share_context, updated_at = EXCLUDED.updated_at`;
+    return { rating: input.rating, reason, comment, shareContext };
 }
 /** Most recent messages across this user's chats, oldest first. Used for the live snapshot. */
 export async function listRecentMessages(userId, limit = 200) {
     const uid = requireUser(userId);
     const sql = await pg();
     const rows = await sql `
-    SELECT * FROM chat_messages WHERE user_id = ${uid} ORDER BY created_at DESC LIMIT ${limit}`;
+    SELECT ${sql.unsafe(WITH_FEEDBACK)} FROM chat_messages m
+    LEFT JOIN message_feedback f ON f.message_id = m.id
+    WHERE m.user_id = ${uid} ORDER BY m.created_at DESC LIMIT ${limit}`;
     return rows.reverse().map(toMessage);
 }
 /** The running summary of this chat's older messages, and the time of the last message it covers. */

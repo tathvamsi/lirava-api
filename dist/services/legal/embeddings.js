@@ -56,6 +56,15 @@ export function generateDeterministicVector(text, dimensions = 1024) {
     }
     return result;
 }
+/** The request body; NIM models also get input_type (query or passage) and the vector size when configured. */
+function embeddingBody(input, kind) {
+    return {
+        model: config.embeddingModelName,
+        input,
+        ...(config.embeddingInputType ? { input_type: kind, truncate: "END" } : {}),
+        ...(config.embeddingSendDimensions ? { dimensions: config.embeddingDimensions || 1024 } : {}),
+    };
+}
 export async function embedText(text, kind = "query") {
     const normalized = text.trim();
     const dim = config.embeddingDimensions || 1024;
@@ -73,19 +82,15 @@ export async function embedText(text, kind = "query") {
         embeddingCache.set(cacheKey, fallback);
         return fallback;
     }
-    const endpoint = `${config.customLlmBaseUrl.replace(/\/+$/, "")}/embeddings`;
+    const endpoint = `${config.embeddingBaseUrl.replace(/\/+$/, "")}/embeddings`;
     try {
         const res = await fetch(endpoint, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                Authorization: `Bearer ${config.customLlmApiKey}`,
+                Authorization: `Bearer ${config.embeddingApiKey}`,
             },
-            body: JSON.stringify({
-                model: config.customEmbeddingModel,
-                input: normalized,
-                ...(config.ownLlm ? {} : { input_type: kind, truncate: "END", dimensions: dim }),
-            }),
+            body: JSON.stringify(embeddingBody(normalized, kind)),
             signal: AbortSignal.timeout(config.upstreamTimeoutMs),
         });
         if (!res.ok) {
@@ -105,16 +110,20 @@ export async function embedText(text, kind = "query") {
         return vector;
     }
     catch (err) {
-        // Graceful offline fallback
-        const fallbackVec = generateDeterministicVector(normalized, dim);
-        embeddingCache.set(cacheKey, fallbackVec);
-        return fallbackVec;
+        // A made-up vector would match random law and look like a real answer, so a search with no embedding server finds nothing
+        // (the search then reports that the library could not be reached) rather than returning wrong sections.
+        if (process.env.NODE_ENV === "test") {
+            const fallbackVec = generateDeterministicVector(normalized, dim);
+            embeddingCache.set(cacheKey, fallbackVec);
+            return fallbackVec;
+        }
+        throw new Error(`The embedding server could not be reached (${err?.message ?? err}).`);
     }
 }
 /** Many texts in few requests. Order of the results matches the input. */
 export async function embedMany(texts, kind = "passage", batchSize = 16) {
     const dim = config.embeddingDimensions || 1024;
-    const endpoint = `${config.customLlmBaseUrl.replace(/\/+$/, "")}/embeddings`;
+    const endpoint = `${config.embeddingBaseUrl.replace(/\/+$/, "")}/embeddings`;
     const out = [];
     for (let i = 0; i < texts.length; i += batchSize) {
         const batch = texts.slice(i, i + batchSize).map((t) => t.trim() || " ");
@@ -127,12 +136,8 @@ export async function embedMany(texts, kind = "passage", batchSize = 16) {
             }
             const res = await fetch(endpoint, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.customLlmApiKey}` },
-                body: JSON.stringify({
-                    model: config.customEmbeddingModel,
-                    input: batch,
-                    ...(config.ownLlm ? {} : { input_type: kind, truncate: "END", dimensions: dim }),
-                }),
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.embeddingApiKey}` },
+                body: JSON.stringify(embeddingBody(batch, kind)),
                 signal: AbortSignal.timeout(Math.max(config.upstreamTimeoutMs, 30_000)),
             });
             if (!res.ok)
@@ -144,11 +149,12 @@ export async function embedMany(texts, kind = "passage", batchSize = 16) {
             for (const item of sorted)
                 out.push(item.embedding);
         }
-        catch {
-            // Fallback per batch item
-            for (const item of batch) {
+        catch (err) {
+            // Never write made-up vectors into the library: stop and say why.
+            if (process.env.NODE_ENV !== "test")
+                throw new Error(`The embedding server could not be reached (${err?.message ?? err}).`);
+            for (const item of batch)
                 out.push(generateDeterministicVector(item, dim));
-            }
         }
     }
     return out;

@@ -1,4 +1,5 @@
 import { pgData } from "../data/pg.js";
+import { isDocumentLanguage } from "../agent/language.js";
 const VALIDATORS = {
     /** When the user last read each Vakil's chats: { [vakilId]: epoch ms }. Drives the unread markers. */
     lastRead: (value) => {
@@ -15,6 +16,10 @@ const VALIDATORS = {
         }
         return clean;
     },
+    /** The language the user wants documents written in: en, hi, kn, ta, te or mr. When unset, the assistant asks before writing a document. */
+    documentLanguage: (value) => (isDocumentLanguage(value) ? value : undefined),
+    /** Whether remembered facts (see services/memories) are given to the assistant. On unless set to false. */
+    memoryEnabled: (value) => (typeof value === "boolean" ? value : undefined),
     /** Width in pixels of the document preview beside a chat. */
     artifactBoardWidth: (value) => (typeof value === "number" && Number.isFinite(value) && value >= 280 && value <= 2400 ? Math.round(value) : undefined),
 };
@@ -33,7 +38,16 @@ export async function getPreferences(userId) {
             out[row.key] = row.value;
     return out;
 }
+/** Preferences that can be cleared by saving null, which puts the user back to "not chosen" (for the document language, the assistant asks again). */
+const CLEARABLE = new Set(["documentLanguage"]);
 export async function setPreference(userId, key, value) {
+    if (value === null && CLEARABLE.has(key)) {
+        if (!userId)
+            return false;
+        const sql = await pgData();
+        await sql `DELETE FROM user_preferences WHERE user_id = ${userId} AND key = ${key}`;
+        return true;
+    }
     const valid = validatePreference(key, value);
     if (!userId || valid === undefined)
         return false;

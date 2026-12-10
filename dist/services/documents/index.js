@@ -12,6 +12,8 @@ import { ensureEnglishTsv } from "../db/fts.js";
 import { withSchemaLock } from "../db/schema-lock.js";
 import { deleteFilesForUser } from "../files/index.js";
 import { ocrEnabled, ocrFile } from "./ocr.js";
+import { classifyDocument, contentFingerprint, isDocKind } from "./classify.js";
+import { markdownSections, markitdownConvert, wantsMarkitdown } from "./markitdown.js";
 const MAX_PAGES = 600;
 const MAX_CHUNKS = 2500;
 const CHUNK_CHARS = 900;
@@ -33,6 +35,10 @@ CREATE TABLE IF NOT EXISTS matter_documents (
   note            TEXT,
   created_at      BIGINT NOT NULL
 );
+ALTER TABLE matter_documents ADD COLUMN IF NOT EXISTS doc_kind TEXT;
+ALTER TABLE matter_documents ADD COLUMN IF NOT EXISTS doc_kind_by TEXT;
+ALTER TABLE matter_documents ADD COLUMN IF NOT EXISTS content_hash TEXT;
+ALTER TABLE matter_documents ADD COLUMN IF NOT EXISTS converted_by TEXT;
 CREATE INDEX IF NOT EXISTS matter_documents_user_matter_idx ON matter_documents (user_id, matter_id);
 CREATE INDEX IF NOT EXISTS matter_documents_user_conv_idx ON matter_documents (user_id, conversation_id);
 
@@ -171,8 +177,21 @@ export async function extractPages(name, mime, buffer, options = {}) {
         const read = await readWithOcr(buffer, [0]);
         return { pages: [read?.texts.get(0) ?? ""], unit: "page", ...(read ? { ocr: read.summary } : {}) };
     }
+    // Word, PowerPoint, Excel, HTML and the like are converted to Markdown by the conversion service, which keeps headings
+    // and tables. If it is off or down, the built-in readers below take over (Word and plain text) or the file is unsupported.
+    if (wantsMarkitdown(name)) {
+        try {
+            const { markdown } = await markitdownConvert(name, buffer);
+            const pages = markdownSections(markdown, 1400, 600).slice(0, MAX_PAGES);
+            if (pages.length)
+                return { pages, unit: "section", converter: "markitdown" };
+        }
+        catch (err) {
+            console.warn("[documents] conversion service failed, using the built-in reader:", err.message);
+        }
+    }
     if (lower.endsWith(".docx")) {
-        return { pages: toSections(await docxParagraphs(buffer)).slice(0, MAX_PAGES), unit: "section" };
+        return { pages: toSections(await docxParagraphs(buffer)).slice(0, MAX_PAGES), unit: "section", converter: "builtin" };
     }
     if (/\.(txt|md|csv|rtf)$/.test(lower) || mime.startsWith("text/")) {
         const lines = buffer.toString("utf8").replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -220,6 +239,9 @@ export async function indexDocument(input) {
     const sql = await pg();
     const now = Date.now();
     let result;
+    let docKind = null;
+    let contentHash = null;
+    let converter = null;
     const rows = [];
     try {
         const extracted = await extractPages(input.name, input.mime, input.buffer, { ocr: true });
@@ -227,8 +249,13 @@ export async function indexDocument(input) {
             result = { status: "unsupported", pages: 0, chunks: 0, unit: "page", note: "This file type is stored but its text is not searchable." };
         }
         else {
+            docKind = classifyDocument(input.name, extracted.pages.join("\n")).kind;
+            contentHash = contentFingerprint(extracted.pages);
+            converter = extracted.converter ?? null;
             extracted.pages.forEach((pageText, pageIndex) => {
-                chunkText(pageText).forEach((text, idx) => {
+                // Converted Markdown keeps its line breaks, headings and tables: each section is one chunk. Other text is chunked as before.
+                const pieces = extracted.converter === "markitdown" ? [pageText.trim()].filter(Boolean) : chunkText(pageText);
+                pieces.forEach((text, idx) => {
                     if (rows.length < MAX_CHUNKS)
                         rows.push({ document_id: input.fileId, user_id: input.userId, page: pageIndex + 1, idx, text });
                 });
@@ -240,9 +267,18 @@ export async function indexDocument(input) {
                         pages: extracted.pages.length,
                         chunks: 0,
                         unit: extracted.unit,
-                        note: "No readable text was found. A scanned document needs OCR before it can be searched.",
+                        note: ocrEnabled()
+                            ? "No readable text was found. If this is a scanned document, the scan reader (OCR) may be unavailable or the pages too faint: try again later or upload a clearer copy."
+                            : "This looks like a scan, and the scan reader (OCR) is not switched on for this server yet. Ask your administrator to turn it on, then upload it again.",
                     }
-                    : { status: "ready", pages: extracted.pages.length, chunks: rows.length, unit: extracted.unit, ...(extracted.ocr ? { note: ocrNote(extracted.ocr) } : {}) };
+                    : {
+                        status: "ready",
+                        pages: extracted.pages.length,
+                        chunks: rows.length,
+                        unit: extracted.unit,
+                        ...(extracted.ocr ? { note: ocrNote(extracted.ocr) } : {}),
+                        ...(extracted.converter ? { converter: extracted.converter } : {}),
+                    };
         }
     }
     catch (err) {
@@ -251,15 +287,48 @@ export async function indexDocument(input) {
     }
     await sql.begin(async (tx) => {
         await tx `
-      INSERT INTO matter_documents (id, user_id, name, mime, conversation_id, matter_id, unit, pages, chunks, status, note, created_at)
+      INSERT INTO matter_documents (id, user_id, name, mime, conversation_id, matter_id, unit, pages, chunks, status, note, created_at, doc_kind, doc_kind_by, content_hash, converted_by)
       VALUES (${input.fileId}, ${input.userId}, ${input.name}, ${input.mime}, ${input.conversationId ?? null}, ${input.matterId ?? null},
-              ${result.unit}, ${result.pages}, ${result.chunks}, ${result.status}, ${result.note ?? null}, ${now})
+              ${result.unit}, ${result.pages}, ${result.chunks}, ${result.status}, ${result.note ?? null}, ${now},
+              ${docKind}, ${docKind ? "auto" : null}, ${contentHash}, ${converter})
       ON CONFLICT (id) DO NOTHING`;
         for (let i = 0; i < rows.length; i += 200) {
             await tx `INSERT INTO document_chunks ${tx(rows.slice(i, i + 200), "document_id", "user_id", "page", "idx", "text")}`;
         }
     });
     return result;
+}
+/**
+ * Reads a document again from the file as it was uploaded. For a scan that came back empty because the scan reader (OCR) was
+ * busy or down, or a file that failed. The earlier empty record is replaced; the caller then lets the case file take it in.
+ * Only a document that is not already readable is read again, so a good reading is never thrown away.
+ */
+export async function rereadDocument(userId, documentId) {
+    const sql = await pg();
+    const rows = await sql `SELECT id, name, mime, status, conversation_id, matter_id FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId} LIMIT 1`;
+    const doc = rows[0];
+    if (!doc)
+        return null;
+    if (doc.status === "ready")
+        return { status: "ready", pages: 0, chunks: 0, unit: "page", note: "Already read.", matterId: doc.matter_id ?? null };
+    const { getFileForUser } = await import("../files/index.js");
+    const file = await getFileForUser(documentId, userId);
+    if (!file)
+        return null;
+    await sql.begin(async (tx) => {
+        await tx `DELETE FROM document_chunks WHERE document_id = ${documentId} AND user_id = ${userId}`;
+        await tx `DELETE FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId}`;
+    });
+    const result = await indexDocument({
+        userId,
+        fileId: documentId,
+        name: doc.name,
+        mime: doc.mime,
+        buffer: file.data,
+        conversationId: doc.conversation_id ?? null,
+        matterId: doc.matter_id ?? null,
+    });
+    return { ...result, matterId: doc.matter_id ?? null };
 }
 /** Ties documents to the chat (and matter) they are used in, so later questions can find them. */
 export async function linkDocuments(userId, fileIds, conversationId, matterId) {
@@ -270,6 +339,35 @@ export async function linkDocuments(userId, fileIds, conversationId, matterId) {
     UPDATE matter_documents
     SET conversation_id = ${conversationId}, matter_id = COALESCE(${matterId}, matter_id)
     WHERE user_id = ${userId} AND id = ANY(${fileIds})`;
+}
+/** The text read from one of the user's own documents, page by page (null when it is not theirs). */
+export async function getDocumentText(userId, documentId) {
+    const sql = await pg();
+    const docs = await sql `SELECT name, mime, unit FROM matter_documents WHERE id = ${documentId} AND user_id = ${userId} LIMIT 1`;
+    if (!docs[0])
+        return null;
+    const rows = await sql `SELECT page, text FROM document_chunks WHERE document_id = ${documentId} AND user_id = ${userId} ORDER BY page ASC, idx ASC`;
+    const byPage = new Map();
+    for (const r of rows) {
+        const list = byPage.get(Number(r.page)) ?? [];
+        list.push(r.text);
+        byPage.set(Number(r.page), list);
+    }
+    const { joinChunks } = await import("../casefile/extract.js");
+    return {
+        name: docs[0].name,
+        mime: docs[0].mime,
+        unit: docs[0].unit,
+        pages: Array.from(byPage.entries()).map(([page, chunks]) => ({ page, text: joinChunks(chunks) })),
+    };
+}
+/** Puts already-uploaded papers into a matter (without any chat). Only the user's own papers are touched. */
+export async function attachDocumentsToMatter(userId, fileIds, matterId) {
+    if (!fileIds.length)
+        return 0;
+    const sql = await pg();
+    const rows = await sql `UPDATE matter_documents SET matter_id = ${matterId} WHERE user_id = ${userId} AND id = ANY(${fileIds}) RETURNING id`;
+    return rows.length;
 }
 export async function indexedStatus(userId, fileIds) {
     const map = new Map();
@@ -307,6 +405,11 @@ export async function searchDocuments(userId, scope, question, limit = 5) {
     const sql = await pg();
     const matterId = scope.matterId ?? null;
     const terms = searchTerms(question);
+    // Files of attached knowledge bases. Left out of the SQL entirely when none are attached.
+    const knowledgeIds = scope.knowledgeIds ?? [];
+    const inKnowledge = knowledgeIds.length
+        ? sql `OR d.id IN (SELECT document_id FROM knowledge_files WHERE user_id = ${userId} AND knowledge_id = ANY(${knowledgeIds}))`
+        : sql ``;
     const toHit = (r) => ({
         documentId: r.document_id,
         name: r.name,
@@ -314,16 +417,17 @@ export async function searchDocuments(userId, scope, question, limit = 5) {
         unit: r.unit ?? "page",
         text: r.text,
         rank: Number(r.rank ?? 0),
+        privileged: r.doc_kind === "client_instruction",
     });
     if (terms.length) {
         const rows = await sql `
-      SELECT c.document_id, d.name, d.unit, c.page, c.text, ts_rank_cd(c.tsv, q.query) AS rank
+      SELECT c.document_id, d.name, d.unit, d.doc_kind, c.page, c.text, ts_rank_cd(c.tsv, q.query) AS rank
       FROM document_chunks c
       JOIN matter_documents d ON d.id = c.document_id
       CROSS JOIN (SELECT to_tsquery('english', ${terms.join(" | ")}) AS query) q
       WHERE c.user_id = ${userId} AND d.user_id = ${userId}
         AND c.tsv @@ q.query
-        AND (d.conversation_id = ${scope.conversationId} OR (${matterId}::text IS NOT NULL AND d.matter_id = ${matterId}))
+        AND (d.conversation_id = ${scope.conversationId} OR (${matterId}::text IS NOT NULL AND d.matter_id = ${matterId}) ${inKnowledge})
       ORDER BY rank DESC, c.page ASC, c.idx ASC
       LIMIT ${limit}`;
         if (rows.length)
@@ -331,31 +435,77 @@ export async function searchDocuments(userId, scope, question, limit = 5) {
     }
     // The question shares no words with the documents (for example "summarise this"): start from the opening of each.
     const rows = await sql `
-    SELECT DISTINCT ON (c.document_id) c.document_id, d.name, d.unit, c.page, c.text, 0 AS rank
+    SELECT DISTINCT ON (c.document_id) c.document_id, d.name, d.unit, d.doc_kind, c.page, c.text, 0 AS rank
     FROM document_chunks c
     JOIN matter_documents d ON d.id = c.document_id
     WHERE c.user_id = ${userId} AND d.user_id = ${userId}
-      AND (d.conversation_id = ${scope.conversationId} OR (${matterId}::text IS NOT NULL AND d.matter_id = ${matterId}))
+      AND (d.conversation_id = ${scope.conversationId} OR (${matterId}::text IS NOT NULL AND d.matter_id = ${matterId}) ${inKnowledge})
     ORDER BY c.document_id, c.page ASC, c.idx ASC
     LIMIT ${limit}`;
     return rows.map(toHit);
 }
+const kindOf = (value) => (isDocKind(value) ? value : null);
+/** Newest first. Of several uploads with the same text, the earliest is the original and the rest point to it. */
 export async function listMatterDocuments(userId, matterId) {
     const sql = await pg();
     const rows = await sql `
-    SELECT id, name, status, pages, unit, note, conversation_id, matter_id, created_at
+    SELECT id, name, status, pages, unit, note, conversation_id, matter_id, created_at, doc_kind, doc_kind_by, content_hash
     FROM matter_documents WHERE user_id = ${userId} AND matter_id = ${matterId} ORDER BY created_at DESC`;
-    return rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        status: r.status,
-        pages: Number(r.pages),
-        unit: r.unit,
-        note: r.note ?? null,
-        conversationId: r.conversation_id ?? null,
-        matterId: r.matter_id ?? null,
-        createdAt: Number(r.created_at),
-    }));
+    const original = new Map();
+    for (const r of rows) {
+        const hash = r.content_hash;
+        if (!hash)
+            continue;
+        const at = Number(r.created_at);
+        const seen = original.get(hash);
+        if (!seen || at < seen.at)
+            original.set(hash, { id: r.id, at });
+    }
+    return rows.map((r) => {
+        const hash = r.content_hash;
+        const first = hash ? original.get(hash) : undefined;
+        return {
+            ...toSummary(r),
+            ...(first && first.id !== r.id ? { duplicateOf: first.id } : {}),
+        };
+    });
+}
+/** Lets the lawyer correct a wrong guess. Returns false if the document is not theirs. */
+export async function setDocumentKind(userId, documentId, kind) {
+    const sql = await pg();
+    const rows = await sql `UPDATE matter_documents SET doc_kind = ${kind}, doc_kind_by = 'user' WHERE id = ${documentId} AND user_id = ${userId} RETURNING id`;
+    return rows.length > 0;
+}
+const toSummary = (r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    pages: Number(r.pages),
+    unit: r.unit,
+    note: r.note ?? null,
+    conversationId: r.conversation_id ?? null,
+    matterId: r.matter_id ?? null,
+    createdAt: Number(r.created_at),
+    kind: kindOf(r.doc_kind),
+    kindBy: r.doc_kind_by === "auto" || r.doc_kind_by === "user" ? r.doc_kind_by : null,
+});
+/** The user's documents with these ids, newest first. Ids that are not theirs are simply absent. */
+export async function describeDocuments(userId, ids) {
+    if (!userId || !ids.length)
+        return [];
+    const sql = await pg();
+    const rows = await sql `
+    SELECT id, name, status, pages, unit, note, conversation_id, matter_id, created_at, doc_kind, doc_kind_by
+    FROM matter_documents WHERE user_id = ${userId} AND id = ANY(${ids}) ORDER BY created_at DESC`;
+    return rows.map(toSummary);
+}
+/** Removes these documents (their passages go with them) and the stored files behind them. */
+export async function deleteDocumentsByIds(userId, ids) {
+    if (!userId || !ids.length)
+        return;
+    const sql = await pg();
+    const rows = await sql `DELETE FROM matter_documents WHERE user_id = ${userId} AND id = ANY(${ids}) RETURNING id`;
+    await deleteFilesForUser(rows.map((row) => row.id), userId);
 }
 /** Deleting a chat removes the documents that belonged only to it (matter documents stay with the matter). */
 export async function deleteChatOnlyDocuments(userId, conversationId) {

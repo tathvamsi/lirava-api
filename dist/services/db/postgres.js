@@ -82,6 +82,21 @@ export async function deleteSession(sessionId) {
     await db() `DELETE FROM sessions WHERE id = ${sessionId}`;
     return true;
 }
+export async function updateUserName(userId, name) {
+    const rows = await db() `
+    UPDATE users SET name = ${name.trim()}, updated_at = NOW() WHERE id = ${userId}
+    RETURNING id, name, email, password_hash, role, created_at, updated_at`;
+    return rows[0] ?? null;
+}
+export async function updateUserPassword(userId, passwordHash) {
+    const rows = await db() `UPDATE users SET password_hash = ${passwordHash}, updated_at = NOW() WHERE id = ${userId} RETURNING id`;
+    return rows.length > 0;
+}
+/** Signs the user out everywhere except the session they are using. Returns how many sessions ended. */
+export async function deleteOtherSessions(userId, keepSessionId) {
+    const rows = await db() `DELETE FROM sessions WHERE user_id = ${userId} AND id <> ${keepSessionId} RETURNING id`;
+    return rows.length;
+}
 export async function closeSql() {
     if (sqlInstance) {
         await sqlInstance.end();

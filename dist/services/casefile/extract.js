@@ -6,7 +6,7 @@
  * The page number is found by locating the quote, never taken from the model.
  */
 /** Characters of document text sent to the model in one call (about 2,000 tokens). */
-export const WINDOW_CHARS = 7000;
+export const WINDOW_CHARS = Math.max(2000, Number(process.env.CASEFILE_WINDOW_CHARS || 7000));
 /** Most windows read per document, so one huge file cannot use up the whole build. */
 export const MAX_WINDOWS_PER_DOC = 6;
 const MIN_QUOTE_CHARS = 12;

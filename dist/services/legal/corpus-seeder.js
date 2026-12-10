@@ -6,6 +6,7 @@ import { getSql } from "../db/postgres.js";
 import { ensureLegalProvisionsSchema } from "./provisions.js";
 import { ensureLegalCasesSchema, insertLegalCase } from "./cases.js";
 import { ensureConcordanceSchema, CANONICAL_CONCORDANCE_DATA } from "./concordance.js";
+import { FULL_CONCORDANCE } from "./seeds/concordance-full.js";
 import { STATUTORY_CORPUS_SEED, PRECEDENT_CORPUS_SEED, } from "./seeds/index.js";
 export { STATUTORY_CORPUS_SEED, PRECEDENT_CORPUS_SEED, };
 /**
@@ -154,6 +155,27 @@ export async function seedConcordanceToPostgres(sqlInstance) {
         subject = EXCLUDED.subject,
         notes = EXCLUDED.notes`;
         count++;
+    }
+    // The full official old-to-new table (IPC, CrPC and Evidence Act sections to BNS, BNSS and BSA). Rows already above are kept as they are.
+    const rows = FULL_CONCORDANCE.map(([old_act, old_section, new_act, new_section, status, title]) => ({
+        id: `${old_act}-${old_section}-to-${new_act}-${new_section}`.toLowerCase(),
+        old_act,
+        old_section,
+        new_act,
+        new_section,
+        subject: title,
+        notes: new_section === "REPEALED"
+            ? "Omitted from the new code (no corresponding section)."
+            : old_section === "NEW"
+                ? "New provision with no counterpart in the old code."
+                : status === "Change"
+                    ? "Corresponding section, with changes in wording or content."
+                    : null,
+        created_at: now,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+        const res = await sql `INSERT INTO statute_concordance ${sql(rows.slice(i, i + 200))} ON CONFLICT DO NOTHING RETURNING id`;
+        count += res.length;
     }
     return count;
 }

@@ -37,6 +37,8 @@ const LEGAL_STEMS = [
     "mens rea", "actus reus", "vicarious", "negligen",
 ];
 const LEGAL_SIGNAL = new RegExp(`(?:^|[^a-z])(?:${LEGAL_STEMS.join("|")})`, "i");
+const TRANSLATION_TASK = /^\s*(?:please\s+)?(?:translate|translation\s+of|transliterate|rewrite|rephrase|paraphrase|proofread|correct\s+(?:the\s+)?(?:grammar|spelling))\b/i;
+const NAMES_A_LAW = /section\s*\d|sec\.?\s*\d|article\s*\d|\b(?:bns|bnss|bsa|ipc|crpc|cpc)\b|\bact,?\s+(?:19|20)\d\d/i;
 export const hasLegalSignal = (text) => LEGAL_SIGNAL.test(text);
 /** Hindi and other scripts have no English legal words to match, so they are treated as possibly legal. */
 function mostlyNonLatin(text) {
@@ -56,12 +58,21 @@ export function decideRetrieval(input) {
         return none("small-talk");
     if (process.env.RETRIEVAL_GATE === "off")
         return all("gate-off");
+    // Translating or rewording text is about language, not law: "translate: the hearing is adjourned" must not pull statutes
+    // because it contains the word "hearing". A named section or Act in it ("translate Section 482 BNSS") still searches.
+    if (TRANSLATION_TASK.test(text) && !NAMES_A_LAW.test(text))
+        return none("translation");
     if (hasLegalSignal(text))
         return all("legal");
+    // "explain this image" has nothing for a search to match: the picture goes to the model, and statutes found for those
+    // words would only be attached as unrelated "sources". Words about law in the message still search (the rule above).
+    if (input.hasAttachments && input.onlyImages)
+        return none("image");
+    // The user's own papers answer a question about them. Statutes found for plain words like "summarise this" are unrelated.
     if (input.hasAttachments)
-        return all("attachments");
+        return { statutes: false, documents: true, reason: "attachments" };
     if (input.inMatter)
-        return all("matter");
+        return { statutes: false, documents: true, reason: "matter" };
     if (mostlyNonLatin(text))
         return all("non-english");
     // A short follow-up in a legal chat ("and what if he was a minor?") belongs to the same subject.

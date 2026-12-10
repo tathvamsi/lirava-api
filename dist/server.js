@@ -4,12 +4,16 @@ import { assertProductionConfig, config } from "./config.js";
 assertProductionConfig();
 const { default: app } = await import("./index.js");
 const { closeSql } = await import("./services/db/postgres.js");
+const { startAutomationScheduler } = await import("./services/automations/index.js");
 const server = serve({
     fetch: app.fetch,
     port: config.port,
     hostname: config.host,
 }, (info) => {
     console.log(`[soli-backend] listening on http://${config.host}:${info.port} (${config.nodeEnv})`);
+    // Scheduled automations run only in the real server, never when the app is loaded by tests.
+    startAutomationScheduler();
+    void import("./services/casefile/background.js").then((m) => m.resumeCaseFileJobs()).catch(() => undefined);
 });
 let shuttingDown = false;
 const shutdown = (signal) => {

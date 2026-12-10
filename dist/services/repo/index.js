@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { emit } from "../bus/index.js";
-import { getConversation, listConversations, listRecentMessages } from "../chats/store.js";
+import { deleteConversation, getConversation, listConversations, listRecentMessages } from "../chats/store.js";
 import { pgData } from "../data/pg.js";
 import { getPreferences } from "../preferences/index.js";
+import { initializeMatterKnowledgeTree } from "../casebrain/index.js";
 export const MATTER_STAGES = ["received", "reviewing", "drafting", "review", "closed"];
 // ---------------- AGENTS ----------------
 const toVakil = (r) => ({
@@ -92,9 +93,75 @@ export async function createMatter(input) {
     RETURNING *`;
     const matter = toMatter(rows[0]);
     if (input.intake) {
+        await initializeMatterKnowledgeTree(input.userId, id, {
+            title: matter.title,
+            client: matter.client,
+            court: matter.court,
+            intake: input.intake,
+        });
         await addMatterEvent({ matterId: id, userId: input.userId, type: "stage", stage: "received", title: "Case handed over", body: "Your counsel has your brief and is going through it." });
     }
     return matter;
+}
+export const MATTER_STATUSES = ["active", "on_hold", "closed", "archived"];
+/** Moves a matter between active, on hold, closed and archived. Someone else's matter is not found. */
+export async function setMatterStatus(id, userId, status) {
+    const sql = await pgData();
+    const rows = await sql `UPDATE app_matters SET status = ${status}, updated_at = ${Date.now()} WHERE id = ${id} AND user_id = ${userId} RETURNING *`;
+    return rows[0] ? toMatter(rows[0]) : null;
+}
+/** The placeholder name a matter has until the papers have been read. */
+export const UNNAMED_MATTER = "New case";
+/**
+ * Fills in what the papers showed. Only empty details (and the placeholder name) are filled: anything the lawyer typed or
+ * edited is never overwritten.
+ */
+export async function fillMatterDetails(id, userId, found) {
+    const sql = await pgData();
+    await sql `
+    UPDATE app_matters SET
+      title = CASE WHEN title = ${UNNAMED_MATTER} AND ${found.title || ""} <> '' THEN ${found.title || ""} ELSE title END,
+      client = CASE WHEN client = '' AND ${found.client || ""} <> '' THEN ${found.client || ""} ELSE client END,
+      court = CASE WHEN court = '' AND ${found.court || ""} <> '' THEN ${found.court || ""} ELSE court END,
+      updated_at = ${Date.now()}
+    WHERE id = ${id} AND user_id = ${userId}`;
+}
+/** Renames a matter only if it still has the title the papers gave it (a name the lawyer typed is never overwritten). */
+export async function renameMatterIfTitle(id, userId, from, to) {
+    const sql = await pgData();
+    await sql `UPDATE app_matters SET title = ${to.slice(0, 200)}, updated_at = ${Date.now()} WHERE id = ${id} AND user_id = ${userId} AND title = ${from}`;
+}
+/**
+ * Deletes a matter with its timeline, case file, papers and every chat under it. Notes and automations that pointed at it
+ * are kept and simply detached.
+ */
+export async function deleteMatter(id, userId) {
+    const sql = await pgData();
+    const owned = await sql `SELECT 1 FROM app_matters WHERE id = ${id} AND user_id = ${userId} LIMIT 1`;
+    if (!owned.length)
+        return false;
+    const { deleteDocumentsByIds, listMatterDocuments } = await import("../documents/index.js");
+    const docs = await listMatterDocuments(userId, id).catch(() => []);
+    if (docs.length)
+        await deleteDocumentsByIds(userId, docs.map((d) => d.id)).catch(() => undefined);
+    const detach = async (run) => {
+        try {
+            await run();
+        }
+        catch { /* the table does not exist when its feature was never used */ }
+    };
+    // The chats under the matter go with it, with their messages, artifacts and chat-only papers.
+    const chats = await sql `SELECT id FROM chat_conversations WHERE matter_id = ${id} AND user_id = ${userId}`.catch(() => []);
+    for (const chat of chats)
+        await deleteConversation(chat.id, userId).catch((err) => console.warn("[matters] could not delete a chat:", err.message));
+    await detach(() => sql `UPDATE user_notes SET matter_id = NULL WHERE matter_id = ${id} AND user_id = ${userId}`);
+    await detach(() => sql `UPDATE automations SET matter_id = NULL WHERE matter_id = ${id} AND user_id = ${userId}`);
+    await detach(async () => (await import("../casebrain/index.js")).deleteMatterNodes(userId, id));
+    await detach(() => sql `DELETE FROM matter_sides WHERE matter_id = ${id} AND user_id = ${userId}`);
+    await detach(() => sql `DELETE FROM matter_case_files WHERE matter_id = ${id} AND user_id = ${userId}`);
+    await sql `DELETE FROM app_matter_events WHERE matter_id = ${id} AND user_id = ${userId}`;
+    await sql `DELETE FROM app_matters WHERE id = ${id} AND user_id = ${userId}`;
+    return true;
 }
 // ---------------- MATTER TIMELINE ----------------
 const toEvent = (r) => ({
@@ -231,6 +298,19 @@ export async function listArtifacts(userId, options) {
         : await sql `SELECT * FROM app_artifacts WHERE user_id = ${userId} ORDER BY created_at DESC`;
     return rows.map(toArtifact);
 }
+/** Lightweight artifact rows for the workspace snapshot; full content is fetched only when opened. */
+export async function listArtifactSummaries(userId) {
+    if (!userId)
+        return [];
+    const sql = await pgData();
+    const rows = await sql `
+    SELECT id, user_id, vakil_id, conversation_id, title, filename, kind, ''::text AS content, summary, metadata,
+           file_id, pdf_file_id, docx_file_id, created_at, updated_at
+    FROM app_artifacts
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC`;
+    return rows.map(toArtifact);
+}
 /** An artifact is returned only to the user who owns it. */
 export async function getArtifactForUser(id, userId) {
     if (!userId)
@@ -259,6 +339,23 @@ export async function findDuplicateArtifact(userId, conversationId, title, conte
     SELECT * FROM app_artifacts
     WHERE user_id = ${userId} AND conversation_id IS NOT DISTINCT FROM ${conversationId} AND title = ${title} AND content = ${content}
     LIMIT 1`;
+    return rows[0] ? toArtifact(rows[0]) : null;
+}
+/** The user's edit of their own document or plan: new text (and title), and the fresh PDF when there is one. */
+export async function updateArtifactForUser(id, userId, changes) {
+    if (!userId)
+        return null;
+    const sql = await pgData();
+    const rows = await sql `
+    UPDATE app_artifacts SET
+      title = COALESCE(${changes.title ?? null}, title),
+      content = COALESCE(${changes.content ?? null}, content),
+      pdf_file_id = COALESCE(${changes.pdfFileId ?? null}, pdf_file_id),
+      metadata = COALESCE(${changes.metadata ? sql.json(changes.metadata) : null}, metadata),
+      updated_at = ${Date.now()}
+    WHERE id = ${id} AND user_id = ${userId}
+    RETURNING *`;
+    // No "artifact" event here: the store opens the panel on that event, and an edit must not reopen a closed one.
     return rows[0] ? toArtifact(rows[0]) : null;
 }
 export async function saveArtifact(data) {
@@ -296,9 +393,9 @@ export async function getSnapshot(userId) {
     // Everything here comes from PostgreSQL and only includes this user's rows (plus the shared built-in agents).
     const [vakils, messages, conversations, artifacts, preferences] = await Promise.all([
         listVakils(userId),
-        listRecentMessages(userId),
+        listRecentMessages(userId, 100),
         listConversations(userId),
-        listArtifacts(userId),
+        listArtifactSummaries(userId),
         getPreferences(userId),
     ]);
     return {

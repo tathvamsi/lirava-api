@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { config, isProduction } from "../../config.js";
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "./attempts.js";
-import { findUserByEmail, insertUser, insertSession, findValidSession, deleteSession, } from "../db/postgres.js";
+import { findUserByEmail, insertUser, insertSession, findValidSession, deleteSession, deleteOtherSessions, updateUserName, updateUserPassword, } from "../db/postgres.js";
+import { PRIVACY_NOTICE_VERSION, recordUserConsent } from "./consent.js";
 const SALT_ROUNDS = 12;
 const DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 export class AuthError extends Error {
@@ -118,6 +119,11 @@ export async function registerUser(input) {
         throw new AuthError(400, "Name must be between 2 and 100 characters.");
     assertPasswordStrong(password);
     assertSignupAllowed(email, input.inviteCode || "");
+    const privacyAccepted = input.privacyAccepted ?? true;
+    const consentVersion = input.consentVersion ?? PRIVACY_NOTICE_VERSION;
+    if (!privacyAccepted || consentVersion !== PRIVACY_NOTICE_VERSION) {
+        throw new AuthError(400, "Accept the current privacy notice to create an account.");
+    }
     const existing = await findUserByEmail(email);
     if (existing) {
         throw new AuthError(409, "An account with this email already exists.");
@@ -128,6 +134,7 @@ export async function registerUser(input) {
     const role = isAdmin ? "admin" : "user";
     const passwordHash = await hashPassword(password);
     const userRow = await insertUser({ name, email, passwordHash, role });
+    await recordUserConsent({ userId: userRow.id, noticeVersion: consentVersion });
     return startSession(userRow);
 }
 // A real bcrypt hash compared when the email is unknown, so response time does not reveal which emails exist.
@@ -159,6 +166,34 @@ export async function verifySession(token) {
     if (!valid)
         return null;
     return toPublicUser(valid.user);
+}
+/** Changes the display name. */
+export async function updateProfile(userId, input) {
+    const name = (input.name || "").trim();
+    if (name.length < 2 || name.length > 100)
+        throw new AuthError(400, "Name must be between 2 and 100 characters.");
+    const row = await updateUserName(userId, name);
+    if (!row)
+        throw new AuthError(401, "Session expired or invalid.");
+    return toPublicUser(row);
+}
+/**
+ * Changes the password after checking the current one, then signs the account out of every other device.
+ * A wrong current password is a 403, not a 401, so the browser does not read it as an expired session.
+ */
+export async function changePassword(input) {
+    const { currentPassword, newPassword } = input;
+    if (!currentPassword || currentPassword.length > 128)
+        throw new AuthError(400, "Enter your current password.");
+    assertPasswordStrong(newPassword);
+    if (newPassword === currentPassword)
+        throw new AuthError(400, "Choose a password that is different from the current one.");
+    const row = await findUserByEmail(input.email);
+    const matches = await verifyPassword(currentPassword, row ? row.password_hash : DUMMY_HASH);
+    if (!row || !matches)
+        throw new AuthError(403, "Your current password is not correct.");
+    await updateUserPassword(row.id, await hashPassword(newPassword));
+    return { otherSessionsEnded: await deleteOtherSessions(row.id, input.currentSessionId) };
 }
 export async function logoutSession(token) {
     const claims = await verifySessionToken(token);
