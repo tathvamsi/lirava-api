@@ -62,6 +62,10 @@ export const config = {
   ocrLang: process.env.OCR_LANG || "auto",
   /** "nvidia" reads scans with NVIDIA NIM (nemoretriever-ocr) instead of our own Tesseract service. Needs NVIDIA_API_KEY and pdftoppm. */
   ocrProvider: (process.env.OCR_PROVIDER || "").toLowerCase(),
+  /** With OCR_PROVIDER=nvidia, pages NIM reads poorly (Indian scripts) are re-read with Tesseract if it is installed. "off" disables that. */
+  ocrTesseractFallback: (process.env.OCR_TESSERACT_FALLBACK || "").toLowerCase() !== "off",
+  /** Tesseract language codes tried for those pages; only the ones installed are used. */
+  ocrTesseractLangs: process.env.OCR_TESSERACT_LANGS || "eng+kan+hin+tam+tel+mar",
   nvidiaApiKey: process.env.NVIDIA_API_KEY || "",
   nvidiaOcrUrl: process.env.NVIDIA_OCR_URL || "https://ai.api.nvidia.com/v1/cv/nvidia/nemoretriever-ocr",
 

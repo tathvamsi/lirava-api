@@ -21,7 +21,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=4000 \
     HOST=0.0.0.0
-RUN apt-get update && apt-get install -y --no-install-recommends curl poppler-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends curl poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-kan tesseract-ocr-hin tesseract-ocr-tam tesseract-ocr-tel tesseract-ocr-mar \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs app \
   && mkdir -p /data && chown -R app:nodejs /data /app
