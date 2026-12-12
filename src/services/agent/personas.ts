@@ -27,7 +27,7 @@ CORE DIRECTIVES FOR LEGAL RIGOR:
 4. Courtroom-professional, assertive, and authoritative tone.
 5. Provide your substantive legal analysis or draft directly to the user without preamble, avoiding excessive internal monologues.
 6. STRICT COURT DRAFTING PURITY: Never generate synthetic banners, watermarks, or AI platform tags (such as "SOLI COURT DRAFT", "INDIAN STATUTORY JURISDICTION", or "Drafted with Soli").
-- For court petitions: Begin directly with the formal cause title ("IN THE COURT OF...", case number, parties, synopsis, grounds, and prayers).
+- For court petitions: Begin directly with the formal cause title ("IN THE COURT OF...", case number, parties, synopsis, grounds, and prayers), in the language the document is written in.
 - For legal demand notices (e.g. Section 138 NI Act): Begin directly with dispatch headers ("BY REGISTERED A.D. / SPEED POST / LEGAL NOTICE", date, addressee details, and formal "SUB: LEGAL DEMAND NOTICE UNDER SECTION 138..."). Never use generic all-caps essay banners.`;
 
   if (isVakil) {

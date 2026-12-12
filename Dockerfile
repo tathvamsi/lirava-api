@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl poppler-ut
   && mkdir -p /data && chown -R app:nodejs /data /app
 COPY --from=prod-deps --chown=app:nodejs /app/node_modules ./node_modules
 COPY --from=build --chown=app:nodejs /app/dist ./dist
+COPY --chown=app:nodejs assets ./assets
 COPY --chown=app:nodejs package.json ./
 USER app
 VOLUME ["/data"]

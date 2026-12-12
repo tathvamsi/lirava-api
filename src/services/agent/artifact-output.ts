@@ -7,7 +7,7 @@ import { saveArtifact } from "../repo/index.js";
 import { generateDocumentPdf, UnsupportedTextError } from "../legal/documents.js";
 import { saveFile } from "../files/index.js";
 import { cleanOutput, modeDirective, type OutputMode } from "./output-mode.js";
-import { documentTitle, tidyDocument } from "./document-layout.js";
+import { documentTitle, stripDraftingNotes, tidyDocument } from "./document-layout.js";
 import { getLlmClient } from "./client.js";
 import { activeProvider, llmModel } from "./providers.js";
 
@@ -64,7 +64,8 @@ export async function createOutputArtifact(input: {
   matterTitle?: string | null;
 }): Promise<{ id: string } | null> {
   try {
-    const content = tidyDocument(cleanOutput(input.text));
+    const cleaned = cleanOutput(input.text);
+    const content = tidyDocument(input.mode === "document" ? stripDraftingNotes(cleaned) : cleaned);
     if (content.length < MIN_CHARS) return null;
     const title = documentTitle({ content, mode: input.mode, request: input.request, matterTitle: input.matterTitle });
     const filename = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 50) || "document"}.pdf`;

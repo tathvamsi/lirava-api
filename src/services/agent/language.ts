@@ -72,7 +72,7 @@ export function languageAnswer(userText: string, history: Array<{ role: string; 
 /** The task the model works from after a language answer: the original request, the language, and an instruction to write now. */
 export function languageAnsweredTask(a: LanguageAnswer): string {
   const l = DOCUMENT_LANGUAGES[a.language];
-  return `${a.original}\n\nWrite it in ${l.name} (${l.native}).\n\n(Write the full document now. I have answered your language question: do not ask me anything else first. Where a fact is unknown, put a placeholder such as [NAME] or [DATE] and list at the end what I should fill in.)`;
+  return `${a.original}\n\nWrite it in ${l.name} (${l.native}).\n\n(Write the full document now. I have answered your language question: do not ask me anything else first. Where a fact is unknown, put a placeholder such as [NAME] or [DATE] in the text. Do not add a list of placeholders at the end, and write the headings and labels in the same language as the rest.)`;
 }
 
 /**
