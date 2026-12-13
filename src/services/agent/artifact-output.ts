@@ -9,6 +9,7 @@ import { saveFile } from "../files/index.js";
 import { cleanOutput, modeDirective, type OutputMode } from "./output-mode.js";
 import { documentTitle, stripDraftingNotes, tidyDocument } from "./document-layout.js";
 import { getLlmClient } from "./client.js";
+import { repairDocumentLanguage } from "./language-repair.js";
 import { activeProvider, llmModel } from "./providers.js";
 
 /** Shorter than this is a reply, not a document or a plan. */
@@ -65,7 +66,8 @@ export async function createOutputArtifact(input: {
 }): Promise<{ id: string } | null> {
   try {
     const cleaned = cleanOutput(input.text);
-    const content = tidyDocument(input.mode === "document" ? stripDraftingNotes(cleaned) : cleaned);
+    const written = input.mode === "document" ? await repairDocumentLanguage(stripDraftingNotes(cleaned)) : cleaned;
+    const content = tidyDocument(written);
     if (content.length < MIN_CHARS) return null;
     const title = documentTitle({ content, mode: input.mode, request: input.request, matterTitle: input.matterTitle });
     const filename = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 50) || "document"}.pdf`;
