@@ -293,13 +293,17 @@ export async function listArtifacts(userId, options) {
     if (!userId)
         return [];
     const sql = await pgData();
-    const rows = options?.agentOnly
-        ? await sql `SELECT * FROM app_artifacts WHERE user_id = ${userId} AND conversation_id IS NOT NULL AND vakil_id <> '' ORDER BY created_at DESC`
-        : await sql `SELECT * FROM app_artifacts WHERE user_id = ${userId} ORDER BY created_at DESC`;
+    const rows = await sql `
+    SELECT * FROM app_artifacts
+    WHERE user_id = ${userId}
+    ${options?.agentOnly ? sql `AND conversation_id IS NOT NULL AND vakil_id <> ''` : sql ``}
+    ${options?.conversationId ? sql `AND conversation_id = ${options.conversationId}` : sql ``}
+    ORDER BY created_at DESC, id DESC
+    ${options?.limit == null ? sql `` : sql `LIMIT ${options.limit} OFFSET ${options.offset ?? 0}`}`;
     return rows.map(toArtifact);
 }
 /** Lightweight artifact rows for the workspace snapshot; full content is fetched only when opened. */
-export async function listArtifactSummaries(userId) {
+export async function listArtifactSummaries(userId, limit, conversationId, offset = 0) {
     if (!userId)
         return [];
     const sql = await pgData();
@@ -308,7 +312,9 @@ export async function listArtifactSummaries(userId) {
            file_id, pdf_file_id, docx_file_id, created_at, updated_at
     FROM app_artifacts
     WHERE user_id = ${userId}
-    ORDER BY created_at DESC`;
+      ${conversationId ? sql `AND conversation_id = ${conversationId}` : sql ``}
+    ORDER BY created_at DESC, id DESC
+    ${limit == null ? sql `` : sql `LIMIT ${limit} OFFSET ${offset}`}`;
     return rows.map(toArtifact);
 }
 /** An artifact is returned only to the user who owns it. */
@@ -390,20 +396,24 @@ export async function countData() {
 export async function getSnapshot(userId) {
     if (!userId)
         throw new Error("A signed-in user is required to build a snapshot.");
+    const snapshotPageSize = 50;
     // Everything here comes from PostgreSQL and only includes this user's rows (plus the shared built-in agents).
-    const [vakils, messages, conversations, artifacts, preferences] = await Promise.all([
+    const [vakils, messages, conversationRows, artifactRows, preferences] = await Promise.all([
         listVakils(userId),
         listRecentMessages(userId, 100),
-        listConversations(userId),
-        listArtifactSummaries(userId),
+        listConversations(userId, undefined, undefined, { limit: snapshotPageSize + 1 }),
+        listArtifactSummaries(userId, snapshotPageSize + 1),
         getPreferences(userId),
     ]);
+    const conversations = conversationRows.slice(0, snapshotPageSize);
+    const artifacts = artifactRows.slice(0, snapshotPageSize);
     return {
         preferences,
         vakils,
         messages,
         artifacts,
         conversations,
+        hasMoreConversations: conversationRows.length > snapshotPageSize,
         routines: [],
         triggers: [],
         rules: [],

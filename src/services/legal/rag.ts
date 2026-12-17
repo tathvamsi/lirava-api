@@ -94,16 +94,29 @@ const MAX_CANDIDATES = 4;
  */
 async function exactProvisions(question: string): Promise<Candidate[]> {
   const store = new PgLibraryStore();
-  const out: Candidate[] = [];
   const seen = new Set<string>();
-  for (const cite of extractCitations(question)) {
-    if (cite.kind !== "statute" || out.length >= 3) continue;
+  const citations = extractCitations(question).flatMap((cite) => {
+    if (cite.kind !== "statute") return [];
     const key = `${cite.act_code}|${cite.section}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return [];
     seen.add(key);
-    const p = await store.findProvision(cite.act_code, cite.section.replace(/\(.*$/, "")).catch(() => null);
-    if (!p?.text) continue;
-    out.push({ origin: "exact", entityType: "provision", act: actLabel(p.act_code), section: provisionLabel(p.act_code, p.section_num), title: p.title, text: p.text.slice(0, 1800), source: p.source ?? undefined, score: 1 });
+    return [cite];
+  });
+
+  // These independent, read-only lookups share one database connection pool. Run them
+  // together, then retain citation order and the existing three-result limit.
+  const results = await Promise.allSettled(
+    citations.map((cite) => store.findProvision(cite.act_code, cite.section.replace(/\(.*$/, ""))),
+  );
+  const out: Candidate[] = [];
+  for (const result of results) {
+    if (result.status !== "fulfilled") continue;
+    const p = result.value;
+    if (!p) continue;
+    const text = p.text;
+    if (typeof text !== "string" || !text) continue;
+    out.push({ origin: "exact", entityType: "provision", act: actLabel(p.act_code), section: provisionLabel(p.act_code, p.section_num), title: p.title, text: text.slice(0, 1800), source: p.source ?? undefined, score: 1 });
+    if (out.length === 3) break;
   }
   return out;
 }

@@ -5,6 +5,8 @@ import { config } from "../config.js";
 import { logAuditEvent } from "../services/admin/audit-ledger.js";
 import { corpusStats, deleteAct, deleteProvisionRows, getJob, getProvisionRow, listActs, listJobs, listProvisionRows, previewSections, searchBoth, startReindexJob, updateProvisionRow, } from "../services/admin/corpus.js";
 import { getSql } from "../services/db/postgres.js";
+import { getUsage, setPlan } from "../services/billing/usage.js";
+import { PLANS, isPlanId } from "../services/billing/plans.js";
 import { defaultProvider, publicProviders } from "../services/agent/providers.js";
 /** Corpus, user and system tools for the internal admin app. Mounted under /api/admin (administrators only). */
 export const adminExtraRoutes = new Hono();
@@ -164,6 +166,25 @@ adminExtraRoutes.post("/users/:id/revoke-sessions", async (c) => {
     const rows = await sql `DELETE FROM sessions WHERE user_id = ${id} RETURNING id`;
     await audit(c, "user.sessions.revoke", "user", id, { revoked: rows.length });
     return c.json({ success: true, revoked: rows.length });
+});
+/** A user's plan and this month's token use. */
+adminExtraRoutes.get("/users/:id/usage", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+        return c.json({ error: "Unknown user." }, 404);
+    return c.json(await getUsage(id));
+});
+/** Puts a user on a plan. No payment is taken here: billing is handled outside the platform for now. */
+adminExtraRoutes.put("/users/:id/plan", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+        return c.json({ error: "Unknown user." }, 404);
+    const body = (await c.req.json().catch(() => null));
+    if (!isPlanId(body?.plan))
+        return c.json({ error: `plan must be one of: ${Object.keys(PLANS).join(", ")}.` }, 400);
+    await setPlan(id, body.plan);
+    await audit(c, "user.plan.set", "user", id, { plan: body.plan });
+    return c.json({ success: true, plan: body.plan });
 });
 // ---------------- System ----------------
 /** Which provider and services the platform is configured to use. Addresses are shown without credentials. */

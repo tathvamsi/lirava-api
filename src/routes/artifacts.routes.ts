@@ -4,6 +4,7 @@ import {
   findDuplicateArtifact,
   getArtifactForUser,
   listArtifacts,
+  listArtifactSummaries,
   saveArtifact,
   updateArtifactForUser,
 } from "../services/repo/index.js";
@@ -21,7 +22,22 @@ const MAX_CONTENT_CHARS = 500_000;
 
 artifactsRoutes.get("/", async (c) => {
   const userId = c.get("user").id;
-  const artifacts = await listArtifacts(userId, { agentOnly: c.req.query("agentOnly") === "true" });
+  const conversationId = c.req.query("conversationId") || undefined;
+  const summaryOnly = c.req.query("summaryOnly") === "true";
+  const rawLimit = c.req.query("limit");
+  if (rawLimit !== undefined) {
+    const limit = Number(rawLimit);
+    const offset = Number(c.req.query("offset") || 0);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+      return c.json({ error: "Invalid artifact page." }, 400);
+    }
+    const rows = summaryOnly
+      ? await listArtifactSummaries(userId, limit + 1, conversationId, offset)
+      : await listArtifacts(userId, { agentOnly: c.req.query("agentOnly") === "true", conversationId, limit: limit + 1, offset });
+    return c.json({ artifacts: rows.slice(0, limit), hasMore: rows.length > limit });
+  }
+  if (summaryOnly) return c.json({ artifacts: await listArtifactSummaries(userId, undefined, conversationId) });
+  const artifacts = await listArtifacts(userId, { agentOnly: c.req.query("agentOnly") === "true", conversationId });
   return c.json({ artifacts });
 });
 

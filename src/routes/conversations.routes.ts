@@ -12,6 +12,7 @@ import {
   moveConversation,
   setConversationFlags,
   listMessages,
+  listMessagesAfter,
   setMessageFeedback,
 } from "../services/chats/store.js";
 
@@ -33,6 +34,16 @@ conversationsRoutes.get("/", async (c) => {
   const vakilId = parseVakilId(raw);
   if (raw !== undefined && !vakilId) return c.json({ error: "Invalid vakilId" }, 400);
   try {
+    const rawLimit = c.req.query("limit");
+    const limit = Number(rawLimit);
+    const offset = Number(c.req.query("offset") || 0);
+    if (rawLimit !== undefined) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+        return c.json({ error: "Invalid conversation page." }, 400);
+      }
+      const conversations = await listConversations(userId, vakilId ?? undefined, matterId, { limit: limit + 1, offset });
+      return c.json({ conversations: conversations.slice(0, limit), hasMore: conversations.length > limit });
+    }
     return c.json({ conversations: await listConversations(userId, vakilId ?? undefined, matterId) });
   } catch (err) {
     return fail(c, err, "Failed to load conversations");
@@ -49,6 +60,19 @@ conversationsRoutes.get("/:id", async (c) => {
     return c.json({ conversation: conv, messages });
   } catch (err) {
     return fail(c, err, "Failed to load conversation");
+  }
+});
+
+conversationsRoutes.get("/:id/messages", async (c) => {
+  const userId = c.get("user").id;
+  const afterMessageId = c.req.query("after");
+  if (!afterMessageId) return c.json({ error: "An after message id is required." }, 400);
+  try {
+    const conv = await getConversation(c.req.param("id"), userId);
+    if (!conv) return c.json({ error: "Conversation not found" }, 404);
+    return c.json({ messages: await listMessagesAfter(conv.id, userId, afterMessageId) });
+  } catch (err) {
+    return fail(c, err, "Failed to load new messages");
   }
 });
 

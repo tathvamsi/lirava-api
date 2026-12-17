@@ -201,7 +201,12 @@ async function assertMatterOwned(matterId: string, userId: string) {
 
 // ---------------- Conversations ----------------
 
-export async function listConversations(userId: string, vakilId?: string, matterId?: string): Promise<Conversation[]> {
+export async function listConversations(
+  userId: string,
+  vakilId?: string,
+  matterId?: string,
+  page?: { limit: number; offset?: number },
+): Promise<Conversation[]> {
   const uid = requireUser(userId);
   const sql = await pg();
   const rows = await sql`
@@ -209,7 +214,8 @@ export async function listConversations(userId: string, vakilId?: string, matter
     WHERE user_id = ${uid}
     ${vakilId ? sql`AND vakil_id = ${vakilId}` : sql``}
     ${matterId ? sql`AND matter_id = ${matterId}` : sql``}
-    ORDER BY updated_at DESC`;
+    ORDER BY updated_at DESC, id DESC
+    ${page ? sql`LIMIT ${page.limit} OFFSET ${page.offset ?? 0}` : sql``}`;
   return rows.map(toConversation);
 }
 
@@ -351,6 +357,29 @@ export async function listMessages(conversationId: string, userId: string): Prom
     LEFT JOIN message_feedback f ON f.message_id = m.id
     WHERE m.conversation_id = ${conversationId} AND m.user_id = ${uid}
     ORDER BY m.created_at ASC`;
+  return rows.map(toMessage);
+}
+
+/** Messages written after a known message, for recovering a quiet live stream without reloading the whole chat. */
+export async function listMessagesAfter(
+  conversationId: string,
+  userId: string,
+  afterMessageId: string,
+): Promise<Message[]> {
+  const uid = requireUser(userId);
+  const sql = await pg();
+  const rows = await sql`
+    SELECT ${sql.unsafe(WITH_FEEDBACK)}
+    FROM chat_messages m
+    INNER JOIN chat_messages cursor
+      ON cursor.id = ${afterMessageId}
+      AND cursor.conversation_id = m.conversation_id
+      AND cursor.user_id = m.user_id
+    LEFT JOIN message_feedback f ON f.message_id = m.id
+    WHERE m.conversation_id = ${conversationId}
+      AND m.user_id = ${uid}
+      AND (m.created_at, m.id) > (cursor.created_at, cursor.id)
+    ORDER BY m.created_at ASC, m.id ASC`;
   return rows.map(toMessage);
 }
 

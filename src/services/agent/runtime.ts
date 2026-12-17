@@ -54,6 +54,7 @@ import { getPreferences } from "../preferences/index.js";
 import { CLARIFY_ANSWERED, decideClarify, hasAskBlock, isAnswersMessage, plainAsk, withAnsweredNote } from "./clarify.js";
 import { classifyOutput, modeDirective } from "./output-mode.js";
 import { createOutputArtifact, looksLikeRefusal, writeWithoutRefusing } from "./artifact-output.js";
+import { checkQuota, limitReachedMessage, recordUsage } from "../billing/usage.js";
 
 /** The promise's value, or `fallback` if it takes longer than `ms`. The timer is cleared either way. */
 function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -264,6 +265,33 @@ export async function sendMessage(
 
   const sendStartedAt = Date.now();
   const generateInner = async (): Promise<{ userMessage: MessageRecord; assistantMessage?: MessageRecord }> => {
+  // Monthly token allowance: with it used up, no model call is made. The answer says so and how to continue.
+  const quota = await checkQuota(userId);
+  if (quota?.exceeded) {
+    const at = Date.now();
+    const limitMsg: MessageRecord = {
+      id: crypto.randomUUID(),
+      vakilId,
+      vakil_id: vakilId,
+      conversationId: conversationId || null,
+      conversation_id: conversationId || null,
+      role: "vakil",
+      text: limitReachedMessage(quota),
+      createdAt: at,
+      created_at: at,
+    };
+    await insertMessage({ id: limitMsg.id, conversationId, userId, vakilId, role: "vakil", text: limitMsg.text, createdAt: at });
+    await touchConversation(conversationId, userId);
+    emit({ type: "message", vakilId, userId, data: limitMsg });
+    emit({ type: "usage_limit", vakilId, userId, conversationId, data: { plan: quota.plan.id, resetsAt: quota.resetsAt } });
+    emit({ type: "vakil_status", vakilId, userId, data: { status: "idle" } });
+    if (runState.abortController === abortController) {
+      runState.running = false;
+      runState.abortController = null;
+    }
+    return { userMessage: userMsg, assistantMessage: limitMsg };
+  }
+
   // A message in another language is translated into English straight away, while the chat history and documents load, so the steps
   // below that work in English (routing, the retrieval gate, the searches) understand it. It is null for English text (no model call),
   // or when the translation fails or is slow: the steps then work as they always did. See legal/translate.ts.
@@ -620,9 +648,25 @@ export async function sendMessage(
 
     // Streams one model call into the message being written. Returns why the model stopped: "stop" is a finished
     // answer, "length" means it ran out of room mid-answer (the window or max_tokens), so the answer is incomplete.
+    // Token use for the monthly allowance: the provider's own count when it sends one with the stream, else an estimate.
+    const reported = { prompt: 0, completion: 0 };
+    let metered = false;
+    const meter = () => {
+      if (metered) return;
+      metered = true;
+      if (assistantText === MODEL_UNAVAILABLE_MESSAGE || (!reported.prompt && !reported.completion && !generatedContent.trim())) return;
+      const prompt = reported.prompt || fitted.promptTokens;
+      const completion = reported.completion || estimateTokens(generatedContent || assistantText);
+      void recordUsage(userId, prompt, completion);
+    };
+
     const consume = async (stream: AsyncIterable<any>): Promise<string | null> => {
       let finish: string | null = null;
       for await (const chunk of stream) {
+        if (chunk.usage) {
+          reported.prompt += Number(chunk.usage.prompt_tokens) || 0;
+          reported.completion += Number(chunk.usage.completion_tokens) || 0;
+        }
         const choice = chunk.choices?.[0];
         if (choice?.finish_reason) finish = choice.finish_reason;
         const delta = choice?.delta as any;
@@ -778,6 +822,7 @@ export async function sendMessage(
     } catch (llmErr: any) {
       if (llmErr.name === "AbortError" || abortController.signal.aborted) {
         // Stopped by the user (or replaced by a newer message): keep the part already written instead of losing it.
+        meter();
         if (assistantText.trim()) {
           asstMsg.text = assistantText;
           await insertMessage({ id: asstMsg.id, conversationId, userId, vakilId, role: "vakil", text: assistantText, citations: keepCitedTreeSources(citations, assistantText), createdAt: asstMsg.createdAt }).catch(() => undefined);
@@ -917,6 +962,7 @@ export async function sendMessage(
       createdAt: asstMsg.createdAt,
     });
     await touchConversation(conversationId, userId);
+    meter();
     // The finished plan or document is saved as an artifact (which opens beside the chat) and the chat shows it
     // as a card. If saving fails, the answer simply stays as chat text.
     if (outputMode && !modelUnavailable && !hasAskBlock(asstMsg.text)) {

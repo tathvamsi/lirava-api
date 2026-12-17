@@ -13,7 +13,7 @@ export class UnsupportedTextError extends Error {
     }
 }
 // Typographic characters that have a faithful plain equivalent in the PDF's Latin font.
-const LATIN_EQUIVALENTS = {
+export const LATIN_EQUIVALENTS = {
     "‘": "'", "’": "'", "‚": "'", "“": '"', "”": '"', "„": '"',
     "–": "-", "—": "-", "−": "-", "…": "...", " ": " ", " ": " ", "​": "",
     "•": "-", "●": "-", "→": "->", "₹": "Rs.", "✓": "v", "\t": "    ",
@@ -137,6 +137,10 @@ function wrap(font, text, size, maxWidth) {
     return lines;
 }
 export async function generateDocumentPdf(input) {
+    // Times cannot draw an Indian script, and pdf-lib cannot shape one: those documents are laid out by documents-indic.ts.
+    const { usesIndicScript, generateIndicPdf } = await import("./documents-indic.js");
+    if (usesIndicScript(`${input.title}\n${input.content}`))
+        return generateIndicPdf(input);
     const pdf = await PDFDocument.create();
     const regular = await pdf.embedFont(StandardFonts.TimesRoman);
     const bold = await pdf.embedFont(StandardFonts.TimesRomanBold);

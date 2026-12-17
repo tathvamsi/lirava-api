@@ -72,7 +72,7 @@ export function documentTitle(input) {
     return matter ? `Legal document: ${matter}` : "Legal document";
 }
 // ---------------- Layout ----------------
-const LABEL_NAMES = "Grounds|Prayers?|Facts of the Case|Facts|Synopsis|List of Dates|Verification";
+const LABEL_NAMES = "Grounds|Prayers?|Facts of the Case|Facts|Synopsis|List of Dates|Verification|ಆಧಾರಗಳು|ಪ್ರಾರ್ಥನೆ|ಪ್ರಕರಣದ ಸಂಗತಿಗಳು|ಸಂಕ್ಷಿಪ್ತ ವಿವರ|आधार|प्रार्थना|तथ्य";
 /** Section labels a petition runs together on one line when the model forgets its line breaks. */
 const LABELS = new RegExp(`\\s+(?=(?:${LABEL_NAMES}|Respectfully submitted|Place|Date|Advocate for the (?:Petitioner|Applicant|Accused))\\s*:)`, "g");
 const LABEL_START = new RegExp(`^(${LABEL_NAMES})\\s*:\\s*`, "i");
@@ -139,4 +139,21 @@ export function tidyDocument(text) {
         }
     }
     return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+// ---------------- What does not belong in a filed paper ----------------
+/** The case-file labels the chat cites ([T3], [T1, T4]) mean nothing on a filed paper. */
+const FACT_LABEL = /[ \t]*\[\s*T\d+(?:\s*[,;]\s*T?\d+)*\s*\]/g;
+/**
+ * A bracketed note to the lawyer at the end ("[PLACEHOLDERS TO FILL IN BY THE LAWYER: ...]"), in any language. It runs from its
+ * opening line to the end, and is only looked for in the last third so that a placeholder inside the text is never cut.
+ */
+const FILL_IN_NOTE = /^\W{0,3}\[?\s*(?:placeholders?\b|to be filled|fill in|details to (?:be )?(?:fill|add)|ಭರ್ತಿ ಮಾಡ|ತುಂಬಬೇಕಾದ|भरने|भरें|நிரப்ப|పూరించ)/i;
+export function stripDraftingNotes(text) {
+    const lines = text.replace(FACT_LABEL, "").split("\n");
+    const from = Math.floor(lines.length * 0.66);
+    for (let i = from; i < lines.length; i++) {
+        if (FILL_IN_NOTE.test(lines[i].trim()))
+            return lines.slice(0, i).join("\n").trim();
+    }
+    return lines.join("\n").trim();
 }

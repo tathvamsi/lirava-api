@@ -7,8 +7,9 @@ import { saveArtifact } from "../repo/index.js";
 import { generateDocumentPdf, UnsupportedTextError } from "../legal/documents.js";
 import { saveFile } from "../files/index.js";
 import { cleanOutput, modeDirective } from "./output-mode.js";
-import { documentTitle, tidyDocument } from "./document-layout.js";
+import { documentTitle, stripDraftingNotes, tidyDocument } from "./document-layout.js";
 import { getLlmClient } from "./client.js";
+import { repairDocumentLanguage } from "./language-repair.js";
 import { activeProvider, llmModel } from "./providers.js";
 /** Shorter than this is a reply, not a document or a plan. */
 const MIN_CHARS = 400;
@@ -50,7 +51,9 @@ export async function writeWithoutRefusing(input) {
 }
 export async function createOutputArtifact(input) {
     try {
-        const content = tidyDocument(cleanOutput(input.text));
+        const cleaned = cleanOutput(input.text);
+        const written = input.mode === "document" ? await repairDocumentLanguage(stripDraftingNotes(cleaned)) : cleaned;
+        const content = tidyDocument(written);
         if (content.length < MIN_CHARS)
             return null;
         const title = documentTitle({ content, mode: input.mode, request: input.request, matterTitle: input.matterTitle });
