@@ -21,8 +21,8 @@ It has **not** been confirmed that this is happening on the Vercel deployment: t
   `CORS_ORIGINS`, `CUSTOM_LLM_BASE_URL`, `ADMIN_EMAILS`, the signup gate, and the model keys). Copy them from the Vercel project's
   environment; never commit the file. The server refuses to start in production with anything missing (see the README at the repo root).
 - A way for the web app to reach it over HTTPS. The container only listens on the machine's own address. The simplest is a Cloudflare tunnel
-  on the same machine pointing a hostname such as `api.<your domain>` at `http://127.0.0.1:4000`, as the OCR service does. It needs outbound
-  port 7844 (the VPS used so far blocks it; a cloud machine normally does not).
+  on the same machine pointing a hostname such as `api.<your domain>` at `http://127.0.0.1:4000`. Confirm the chosen host permits the tunnel's
+  required outbound connections before migrating.
 
 ## Steps
 
@@ -62,6 +62,8 @@ Delete the `stream_probe_*` account afterwards.
 - **Scheduled automations start only in this process.** The scheduler is started by `src/server.ts`, which Vercel does not run, and there
   are no Vercel cron jobs. So scheduled automations (routines) do not fire in production today; once this host is the API they will, for
   the first time. Look at what is scheduled in the app before switching.
-- The container keeps uploaded files in `./data`: back that folder up, or move uploads to object storage before relying on it.
+- The process-local event bus, active answer state, answer queue, and rate-limit counters still require one API process for correct live streaming. Scheduled automation claims use a PostgreSQL compare-and-swap, but the scheduler itself starts only in `server.ts`. Do not increase API replicas until live events, jobs, and rate limits have shared coordination.
+- User uploads are stored as PostgreSQL `BYTEA` data (`app_files.data` and `app_admin_documents.data`). The `./data:/data` Compose mount is not the current upload store and must not be treated as an upload backup. Back up PostgreSQL with the database provider's backup/PITR feature and test a restore. Qdrant contains derived vectors; confirm the source corpus and embedding configuration are available before relying on a rebuild.
+- The web app's `pnpm e2e` includes the core browser flow. Compare streaming behavior against a deployed Vercel/API host with `scripts/stream-probe.mjs`; source and local tests do not prove production streaming behavior.
 - Oracle's Always Free machines may be reclaimed when idle, and the AMD micro shape has a small share of a CPU; the API is mostly waiting
   on the model, so that is fine for the API, but not for the OCR service.
