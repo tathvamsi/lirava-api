@@ -110,6 +110,11 @@ export async function setMatterStatus(id, userId, status) {
     const rows = await sql `UPDATE app_matters SET status = ${status}, updated_at = ${Date.now()} WHERE id = ${id} AND user_id = ${userId} RETURNING *`;
     return rows[0] ? toMatter(rows[0]) : null;
 }
+export async function setMatterNextDate(id, userId, nextDate) {
+    const sql = await pgData();
+    const rows = await sql `UPDATE app_matters SET next_date = ${nextDate}, updated_at = ${Date.now()} WHERE id = ${id} AND user_id = ${userId} RETURNING *`;
+    return rows[0] ? toMatter(rows[0]) : null;
+}
 /** The placeholder name a matter has until the papers have been read. */
 export const UNNAMED_MATTER = "New case";
 /**

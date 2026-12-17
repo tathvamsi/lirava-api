@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createMatter, fillMatterDetails, renameMatterIfTitle, UNNAMED_MATTER, deleteMatter, MATTER_STATUSES, setMatterStatus, getMatterForUser, listMatterEvents, listMatters, resolveMatterCheckpoint, } from "../services/repo/index.js";
+import { createMatter, fillMatterDetails, renameMatterIfTitle, UNNAMED_MATTER, deleteMatter, MATTER_STATUSES, setMatterNextDate, setMatterStatus, getMatterForUser, listMatterEvents, listMatters, resolveMatterCheckpoint, } from "../services/repo/index.js";
 import { getCaseFile, queueNewPapers } from "../services/casefile/index.js";
 import { deriveDetails, inferSides, isCivil, nextHearing, isSide, oppositeOf, routeDocuments, sidesAreClear } from "../services/casefile/analysis.js";
 import { caseFileJobRunning, startCaseFileJob } from "../services/casefile/background.js";
@@ -254,15 +254,43 @@ mattersRoutes.delete("/:id/nodes/:nodeId", async (c) => {
         return c.json({ error: "Node not found." }, 404);
     return c.json({ ok: true, nodes: await listNodes(userId, matter.id) });
 });
-/** Changes a matter's status: active, on_hold, closed or archived (archiving puts a matter away and can be undone). */
+/** Changes a matter's status or nextDate. */
 mattersRoutes.patch("/:id", async (c) => {
     const body = (await c.req.json().catch(() => null));
-    const status = MATTER_STATUSES.find((s) => s === body?.status);
-    if (!status)
+    const hasStatus = body !== null && Object.prototype.hasOwnProperty.call(body, "status");
+    const hasNextDate = body !== null && Object.prototype.hasOwnProperty.call(body, "nextDate");
+    const status = hasStatus ? MATTER_STATUSES.find((s) => s === body?.status) : undefined;
+    if (hasStatus && !status)
         return c.json({ error: "Status must be active, on_hold, closed or archived." }, 400);
-    const matter = await setMatterStatus(c.req.param("id"), c.get("user").id, status);
-    if (!matter)
-        return c.json({ error: "Matter not found." }, 404);
+    let nextDate;
+    if (hasNextDate) {
+        const raw = body?.nextDate;
+        if (raw === null || raw === "") {
+            nextDate = "";
+        }
+        else if (typeof raw === "string" && isDate(raw.trim())) {
+            nextDate = raw.trim();
+        }
+        else {
+            return c.json({ error: "nextDate must be YYYY-MM-DD or empty." }, 400);
+        }
+    }
+    if (!status && nextDate === undefined) {
+        return c.json({ error: "Provide status or nextDate to update." }, 400);
+    }
+    const userId = c.get("user").id;
+    const id = c.req.param("id");
+    let matter = null;
+    if (status) {
+        matter = await setMatterStatus(id, userId, status);
+        if (!matter)
+            return c.json({ error: "Matter not found." }, 404);
+    }
+    if (nextDate !== undefined) {
+        matter = await setMatterNextDate(id, userId, nextDate);
+        if (!matter)
+            return c.json({ error: "Matter not found." }, 404);
+    }
     return c.json({ matter });
 });
 /** Deletes a matter for good, with its timeline, case file and papers. Every chat under it is deleted too. */
